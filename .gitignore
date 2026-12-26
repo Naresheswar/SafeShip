@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.terraform/
+*.tfstate*
+*.kubeconfig
+.env
+bin/
+.images/
+cover.out

@@ -1,0 +1,109 @@
+# SafeShip
+
+SafeShip releases a new version to a small share of users, compares it with the
+current version, and then continues or rolls back without human action.
+
+```mermaid
+flowchart LR
+  users([Users or k6]) --> envoy[Envoy Gateway]
+  envoy -- "95%" --> stable[Stable pods]
+  envoy -- "5%" --> canary[Canary pods]
+  envoy -- metrics per version --> prom[(Prometheus)]
+  prom -- error rate and p95 --> ctl[SafeShip controller]
+  sr[/SafeRelease/] <-- request and saved state --> ctl
+  ctl -- traffic weights --> envoy
+  ctl -- creates and removes --> canary
+  ctl -- outcome --> hook([Webhook])
+  prom --> graf[Grafana dashboard]
+```
+
+## Try it
+
+You need Linux or Ubuntu in WSL 2, Docker, `make`, about 5 GB of free memory and
+an internet connection. Everything runs on your computer and costs nothing.
+
+```bash
+make up                 # cluster, gateway, monitoring, app and controller
+make load               # in a second terminal: steady traffic
+make release V=errors   # a version that fails 10% of requests
+make status             # watch it roll back
+make release V=v2       # a healthy version
+```
+
+The dashboard is at <http://localhost:3000/d/safeship>. `make down` deletes everything.
+
+WSL stops when no Ubuntu terminal is open. Run `make up` again to continue.
+
+## How a release works
+
+```yaml
+apiVersion: safeship.dev/v1alpha1
+kind: SafeRelease
+metadata: { name: demo-app-42, namespace: demo }
+spec:                       # cannot be changed after creation
+  appName: demo-app
+  image: ghcr.io/you/demo-app@sha256:...   # tags such as "latest" are rejected
+  routeName: demo-app
+  steps:
+    - { weight: 5, wait: 60s }
+    - { weight: 25, wait: 60s }
+    - { weight: 50, wait: 60s }
+    - { weight: 100, wait: 60s }
+```
+
+At each step SafeShip compares both versions over the same time window. It moves
+on after enough healthy checks, and rolls back after two failed checks in a row.
+[docs/design.md](docs/design.md) explains every rule and default.
+
+## Results
+
+The full experiment is running: 10 rounds of six cases with SafeShip and with a normal
+rolling update, plus 50 more healthy releases. The report will be added as
+`experiments/REPORT.md`, generated from the raw measurements. `make experiment` repeats it.
+
+## SafeShip and Argo Rollouts
+
+| | SafeShip | Argo Rollouts |
+|---|---|---|
+| Workload | Normal Deployments | A `Rollout` resource, or a reference to a Deployment |
+| Gateway API | Built in | Through a plugin |
+| Health checks | One fixed comparison with the current version | Flexible templates and many metric sources |
+| Safe default | Too little data or no metrics never promotes | Depends on how the templates are written |
+| Scope | One namespace, one app layout | General purpose |
+| Maturity | Learning project | Used in production |
+
+For real work, choose Argo Rollouts. SafeShip exists to show how such a tool works
+and to measure it.
+
+## Why database changes make rollback harder
+
+Rolling back traffic takes milliseconds because the old version never stopped.
+Data is different. If the new version renames a column, the old code breaks as soon
+as traffic returns to it, and rows written in the new format may not be readable.
+During a gradual release both versions also use the same database at the same time.
+
+SafeShip does not manage database changes. The usual answer is to split them:
+
+1. Add the new column and keep the old one. Both versions work.
+2. Release code that writes both and reads the new one.
+3. Remove the old column in a later release, when nobody needs to go back.
+
+## Security
+
+- The controller can only change named resources in one namespace. It has no cluster-wide permissions.
+- It can read one Secret by name and cannot list Secrets.
+- All SafeShip pods run as a normal user with a read-only file system and no extra privileges.
+- Images, base images and pipeline actions are pinned by digest or commit.
+- Passwords and webhook addresses are created at setup and are never in Git.
+- The pipeline fails on known serious vulnerabilities that have a fix, on secrets and on unsafe settings.
+
+## Repository
+
+| Path | Content |
+|---|---|
+| `demo-app/` | FastAPI service with switchable faults |
+| `controller/` | The Go controller, built with Kubebuilder |
+| `deploy/` | Cluster, gateway, monitoring and app settings |
+| `experiments/` | Experiment runner, raw results and report |
+| `infra/terraform/` | The same local cluster as Terraform code |
+| `docs/` | [Design](docs/design.md), [runbook](docs/runbook.md), [demo script](docs/demo.md) and [Go exercises](docs/go-week/README.md) |

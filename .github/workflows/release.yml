@@ -1,0 +1,85 @@
+name: Test and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: controller/go.mod
+          cache-dependency-path: controller/go.sum
+      - run: pip install -r demo-app/requirements-dev.txt
+      - run: make test
+      - name: Generated files are up to date
+        run: git diff --exit-code
+      - name: Look for secrets and unsafe settings
+        run: docker run --rm -v "$PWD:/src:ro" "$TRIVY" fs --scanners secret,misconfig --severity HIGH,CRITICAL --exit-code 1 /src
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: make up
+      - run: make e2e
+
+  release:
+    needs: [test, e2e]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          echo "APP=ghcr.io/$owner/safeship-demo-app" >> "$GITHUB_ENV"
+          echo "CONTROLLER=ghcr.io/$owner/safeship" >> "$GITHUB_ENV"
+          docker build -t "ghcr.io/$owner/safeship-demo-app:$GITHUB_SHA" --build-arg "APP_VERSION=${GITHUB_SHA::7}" demo-app
+          docker build -t "ghcr.io/$owner/safeship:$GITHUB_SHA" controller
+      - name: Scan for vulnerabilities that have a fix
+        run: |
+          for image in "$APP" "$CONTROLLER"; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image:$GITHUB_SHA"
+          done
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish and create the SafeRelease
+        if: github.event_name == 'push'
+        run: |
+          docker push -q "$CONTROLLER:$GITHUB_SHA"
+          docker push -q "$APP:$GITHUB_SHA"
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$APP:$GITHUB_SHA" | grep -m1 "^$APP@")
+          PRINT=1 scripts/release.sh "$digest" | tee saferelease.yaml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: saferelease
+          path: saferelease.yaml

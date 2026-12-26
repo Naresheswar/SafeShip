@@ -1,0 +1,40 @@
+# Prints every webhook it receives: kubectl -n demo logs deploy/webhook-receiver
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: webhook-receiver, namespace: demo }
+data:
+  server.py: |
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            print(self.rfile.read(int(self.headers["Content-Length"])).decode(), flush=True)
+            self.send_response(204)
+            self.end_headers()
+        def log_message(self, *args): pass
+    HTTPServer(("", 8000), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: webhook-receiver, namespace: demo }
+spec:
+  selector: { matchLabels: { app: webhook-receiver } }
+  template:
+    metadata: { labels: { app: webhook-receiver } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: receiver
+          image: __IMAGE__
+          command: [python, /src/server.py]
+          volumeMounts: [{ name: src, mountPath: /src }]
+          resources: { requests: { cpu: 10m, memory: 24Mi }, limits: { memory: 64Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumes: [{ name: src, configMap: { name: webhook-receiver } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: webhook-receiver, namespace: demo }
+spec:
+  selector: { app: webhook-receiver }
+  ports: [{ port: 80, targetPort: 8000 }]

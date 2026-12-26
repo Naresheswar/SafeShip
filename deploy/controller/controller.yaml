@@ -1,0 +1,109 @@
+# The SafeShip controller. __IMAGE__ is replaced with a digest.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: safeship-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: safeship
+  namespace: safeship-system
+---
+# A Role, not a ClusterRole: SafeShip can only touch the demo namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: safeship
+  namespace: demo
+rules:
+  - apiGroups: [safeship.dev]
+    resources: [safereleases]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [safeship.dev]
+    resources: [safereleases/status]
+    verbs: [update]
+  - apiGroups: [safeship.dev]
+    resources: [safereleases/finalizers]
+    verbs: [update]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [demo-app-stable]
+    verbs: [update]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [demo-app-canary]
+    verbs: [delete]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    resourceNames: [demo-app]
+    verbs: [update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [safeship-webhook] # only this one, and never a list
+    verbs: [get]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: safeship
+  namespace: demo
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: safeship }
+subjects: [{ kind: ServiceAccount, name: safeship, namespace: safeship-system }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: safeship
+  namespace: safeship-system
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # never two controllers during an update
+  selector: { matchLabels: { app: safeship } }
+  template:
+    metadata:
+      labels: { app: safeship }
+    spec:
+      serviceAccountName: safeship
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: controller
+          image: __IMAGE__
+          args:
+            - --namespace=demo
+            - --prometheus-url=http://monitoring-kube-prometheus-prometheus.monitoring:9090
+          ports: [{ name: metrics, containerPort: 8080 }]
+          livenessProbe: { httpGet: { path: /healthz, port: 8081 } }
+          readinessProbe: { httpGet: { path: /readyz, port: 8081 } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: safeship
+  namespace: safeship-system
+spec:
+  selector: { matchLabels: { app: safeship } }
+  podMetricsEndpoints: [{ port: metrics, interval: 5s }]

@@ -1,0 +1,19 @@
+{
+ "cpu": "13th Gen Intel(R) Core(TM) i5-13450HX",
+ "threads": "16",
+ "memory_mb": "7784",
+ "kernel": "6.6.87.2-microsoft-standard-WSL2",
+ "docker": "29.1.3",
+ "k6": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)",
+ "kubernetes": "v1.37.0",
+ "controller": "localhost:5001/safeship@sha256:ec86a31a527b179112a89b469fae943ee36e060facdd73b2f36bab2018e5d65d",
+ "images": {
+  "crash": "localhost:5001/demo-app@sha256:48cac6eff311a827d2eeae24e6687893a7251848eda6424012aba75bb910f059",
+  "errors": "localhost:5001/demo-app@sha256:d681e6a42e1c2592dde69fa386f4aefb84e4140d96bc52520b5cc075fe54c63d",
+  "leak": "localhost:5001/demo-app@sha256:a0bb2748be1f44e02d5c13fcd2c9a7769ac982a18198d18e882a42a04f144dee",
+  "overload": "localhost:5001/demo-app@sha256:10067fd639ec2dcd26e5c87a8bee9b47feb00cd3df6095156f981818cafb4a69",
+  "slow": "localhost:5001/demo-app@sha256:12878de523fffac3b187fca46f7e3c7a59c1d9c477d433c29bbc3711d5f5bedf",
+  "v1": "localhost:5001/demo-app@sha256:ca92e8930e793fc61fe9af8c2364b20d88005e02a0873f6a398b925759eba3d1",
+  "v2": "localhost:5001/demo-app@sha256:bdbe84f041d5b718171be948278876299f4d091719a2d00e4bf9e1ae5e449acb"
+ }
+}

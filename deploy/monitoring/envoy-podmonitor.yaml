@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: envoy-proxy
+  namespace: monitoring
+spec:
+  namespaceSelector: { matchNames: [envoy-gateway-system] }
+  selector:
+    matchLabels: { app.kubernetes.io/component: proxy, app.kubernetes.io/managed-by: envoy-gateway }
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+      interval: 5s
+      metricRelabelings: # keep only what SafeShip uses
+        - sourceLabels: [__name__]
+          regex: envoy_cluster_upstream_rq(_xx|_time_bucket|_time_count|_time_sum|_total)?|envoy_cluster_membership_healthy|envoy_http_downstream_rq_xx
+          action: keep
