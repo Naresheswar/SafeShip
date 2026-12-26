@@ -74,8 +74,17 @@ jobs:
       - name: Publish and create the SafeRelease
         if: github.event_name == 'push'
         run: |
-          docker push -q "$CONTROLLER:$GITHUB_SHA"
-          docker push -q "$APP:$GITHUB_SHA"
+          # The registry sometimes rejects an upload with "unknown blob". Try again before giving up.
+          push() {
+            for attempt in 1 2 3 4; do
+              docker push -q "$1" && return
+              echo "Upload $attempt of $1 failed"
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
+          push "$CONTROLLER:$GITHUB_SHA"
+          push "$APP:$GITHUB_SHA"
           digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$APP:$GITHUB_SHA" | grep -m1 "^$APP@")
           PRINT=1 scripts/release.sh "$digest" | tee saferelease.yaml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
