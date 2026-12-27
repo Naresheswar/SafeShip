@@ -3,7 +3,9 @@ name: Test and release
 on:
   push:
     branches: [main]
+    paths-ignore: [gitops/**] # only says which version runs
   pull_request:
+    paths-ignore: [gitops/**]
 
 permissions:
   contents: read

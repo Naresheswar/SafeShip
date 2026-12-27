@@ -74,13 +74,14 @@ var (
 )
 
 type harness struct {
-	t      *testing.T
-	ctx    context.Context
-	ns     string
-	clock  time.Time
-	broken map[string]bool // images whose pods never become ready
-	canary func(weight int32) (analysis.Health, error)
-	hook   string // webhook URL
+	t        *testing.T
+	ctx      context.Context
+	ns       string
+	clock    time.Time
+	broken   map[string]bool // images whose pods never become ready
+	canary   func(weight int32) (analysis.Health, error)
+	mirrored func() analysis.Health // what copied requests show
+	hook     string                 // webhook URL
 }
 
 // Health implements metrics.Source.
@@ -89,6 +90,22 @@ func (h *harness) Health(_ context.Context, _, service string, _ time.Duration, 
 		return healthy, nil
 	}
 	return h.canary(h.weight())
+}
+
+// Mirrored implements metrics.MirrorSource.
+func (h *harness) Mirrored(context.Context, string, string, time.Duration, time.Time) (analysis.Health, error) {
+	if !h.copying() {
+		return analysis.Health{}, errors.New("asked for copied requests, but nothing is copied")
+	}
+	return h.mirrored(), nil
+}
+
+// copying reports whether the route copies requests to the canary.
+func (h *harness) copying() bool {
+	h.t.Helper()
+	route := &gatewayv1.HTTPRoute{}
+	h.must(k8s.Get(h.ctx, types.NamespacedName{Namespace: h.ns, Name: "app"}, route))
+	return len(route.Spec.Rules) == 2 && len(route.Spec.Rules[0].Filters) == 1
 }
 
 func newHarness(t *testing.T) *harness {
@@ -257,6 +274,59 @@ func TestHealthyReleaseVisitsEveryStep(t *testing.T) {
 	if took := sr.Status.FinishedAt.Sub(sr.Status.StartedAt.Time); took < 4*time.Minute {
 		t.Errorf("release took %s; want at least the 4 minutes of waiting", took)
 	}
+}
+
+func TestCopiedRequestsComeBeforeUsers(t *testing.T) {
+	for _, method := range []v1alpha1.Method{v1alpha1.MethodFixedLimits, v1alpha1.MethodErrorBudget, v1alpha1.MethodStatistical} {
+		t.Run(string(method), func(t *testing.T) {
+			h := newHarness(t)
+			h.mirrored = func() analysis.Health { return healthy }
+			sr := h.release("r", image("1"))
+			sr.Spec.Analysis.Method = method
+			sr.Spec.Mirror = &v1alpha1.Mirror{Wait: metav1.Duration{Duration: time.Minute}}
+			h.must(k8s.Create(h.ctx, sr))
+			copied := false
+			sr = h.runUntil("r", func(sr *v1alpha1.SafeRelease) bool {
+				if h.copying() {
+					copied = true
+					if h.weight() != 0 {
+						t.Error("requests were copied while users were served by the new version")
+					}
+				}
+				return sr.Status.Phase.Finished()
+			})
+			if sr.Status.Phase != v1alpha1.PhaseSucceeded || !copied || h.copying() {
+				t.Fatalf("phase %s (%s), copied %v, still copying %v", sr.Status.Phase, sr.Status.Reason, copied, h.copying())
+			}
+			if took := sr.Status.MirrorFinishedAt.Sub(sr.Status.MirrorStartedAt.Time); took < time.Minute {
+				t.Errorf("requests were copied for %s; want at least a minute", took)
+			}
+			if sr.Status.TrafficStartedAt.Before(sr.Status.MirrorFinishedAt) {
+				t.Error("users were sent to the new version too early")
+			}
+		})
+	}
+}
+
+func TestBadCopiesNeverReachUsers(t *testing.T) {
+	h := newHarness(t)
+	h.mirrored = func() analysis.Health { return failing }
+	sr := h.release("r", image("1"))
+	sr.Spec.Mirror = &v1alpha1.Mirror{Wait: metav1.Duration{Duration: time.Minute}}
+	h.must(k8s.Create(h.ctx, sr))
+	sr = h.runUntil("r", func(sr *v1alpha1.SafeRelease) bool {
+		if h.weight() != 0 {
+			t.Fatal("the bad version served users")
+		}
+		return sr.Status.Phase.Finished()
+	})
+	if sr.Status.Phase != v1alpha1.PhaseRolledBack || !strings.HasPrefix(sr.Status.Reason, "with copied requests: ") || sr.Status.TrafficStartedAt != nil {
+		t.Errorf("phase %s, reason %q, traffic started %v", sr.Status.Phase, sr.Status.Reason, sr.Status.TrafficStartedAt)
+	}
+	if h.copying() {
+		t.Error("requests are still copied after the rollback")
+	}
+	h.expectOld()
 }
 
 func TestErrorsRollBack(t *testing.T) {

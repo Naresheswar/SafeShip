@@ -94,7 +94,7 @@ func TestVersionWithoutTraffic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Canary != nil || !strings.Contains(report.Markdown(), "never got traffic") {
+	if report.Canary != nil || !strings.Contains(report.Markdown(), "never served a user") {
 		t.Errorf("unexpected report:\n%s", report.Markdown())
 	}
 }

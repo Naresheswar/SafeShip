@@ -56,13 +56,14 @@ func ready(d *appsv1.Deployment) bool {
 	return s.ObservedGeneration >= d.Generation && s.UpdatedReplicas == want && s.Replicas == want && s.AvailableReplicas == want
 }
 
-func (r *SafeReleaseReconciler) setRouteWeight(ctx context.Context, sr *v1alpha1.SafeRelease, weight int32) error {
+func (r *SafeReleaseReconciler) setRoute(ctx context.Context, sr *v1alpha1.SafeRelease, weight, mirrorPercent int32) error {
 	route := &gatewayv1.HTTPRoute{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: sr.Namespace, Name: sr.Spec.RouteName}, route); err != nil {
 		return err
 	}
+	mirrored := traffic.SetMirror(route, stableKey(sr).Name, canaryKey(sr).Name, mirrorPercent)
 	changed, err := traffic.SetCanaryWeight(route, stableKey(sr).Name, canaryKey(sr).Name, weight)
-	if err != nil || !changed {
+	if err != nil || !changed && !mirrored {
 		return err
 	}
 	return r.Update(ctx, route)

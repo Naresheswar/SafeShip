@@ -22,7 +22,7 @@ type Message struct {
 	Image       string `json:"image"`
 	StableImage string `json:"stableImage,omitempty"`
 	Namespace   string `json:"namespace"`
-	// TrafficStartedAt is empty if the new version never got traffic.
+	// TrafficStartedAt is empty if the new version never served users.
 	TrafficStartedAt string `json:"trafficStartedAt,omitempty"`
 	FinishedAt       string `json:"finishedAt"`
 }

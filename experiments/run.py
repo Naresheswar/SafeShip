@@ -27,6 +27,7 @@ RATE, DURATION, WARMUP = 50, 340, 20  # requests per second, seconds, seconds
 SLOW_MS = 250  # a request slower than this counts as bad for the user
 NAMESPACE, HOST = "demo", ""  # changed by --lane
 DECISION = ""  # changed by --decision
+MIRROR = 0  # changed by --mirror: seconds of copied requests before the first step
 
 
 def kubectl(*args, stdin=None):
@@ -66,6 +67,7 @@ def start_release(variant):
         "metadata": {"generateName": f"exp-{variant}-", "namespace": NAMESPACE},
         "spec": {"appName": "demo-app", "image": image(variant), "routeName": "demo-app",
                  **({"analysis": {"method": DECISION}} if DECISION else {}),
+                 **({"mirror": {"wait": f"{MIRROR}s"}} if MIRROR else {}),
                  "steps": [{"weight": w, "wait": f"{s}s"} for w, s in STEPS]},
     }
     kubectl("create", "-f", "-", stdin=json.dumps(manifest))
@@ -147,7 +149,8 @@ def summarise(status, enough):
     if decided:
         result["decided_at"] = seconds(decided)
         # A version that never got traffic is timed from the start of the release.
-        result["detect_seconds"] = round(seconds(decided) - seconds(traffic or status["startedAt"]), 2)
+        copied = status.get("mirrorStartedAt")
+        result["detect_seconds"] = round(seconds(decided) - seconds(copied or traffic or status["startedAt"]), 2)
         if enough and enough <= seconds(decided):
             result["detect_after_enough_data_seconds"] = round(seconds(decided) - enough, 2)
         if status.get("trafficRestoredAt"):
@@ -156,7 +159,7 @@ def summarise(status, enough):
 
 
 def main():
-    global NAMESPACE, HOST, DECISION
+    global NAMESPACE, HOST, DECISION, MIRROR, DURATION
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rounds", type=int, default=10, help="number of the last round")
     parser.add_argument("--first-round", type=int, default=1)
@@ -165,8 +168,10 @@ def main():
     parser.add_argument("--methods", nargs="+", choices=["safeship", "rolling"], default=["safeship", "rolling"])
     parser.add_argument("--output", type=Path, default=ROOT / "experiments" / "results" / "runs.jsonl")
     parser.add_argument("--decision", choices=["FixedLimits", "ErrorBudget", "Statistical"], help="how error rates are judged")
+    parser.add_argument("--mirror", type=int, default=0, help="seconds of copied requests before the first step")
     args = parser.parse_args()
-    DECISION = args.decision or ""
+    DECISION, MIRROR = args.decision or "", args.mirror
+    DURATION += MIRROR  # the release takes longer by this time
     if args.lane:
         NAMESPACE, HOST = args.lane, f"{args.lane}.safeship.test"
 
@@ -195,7 +200,7 @@ def main():
                         time.sleep(15)
                 else:
                     raise SystemExit("three invalid runs in a row; giving up")
-                record = {"round": number, "scenario": scenario, "method": method, "started": started, "invalid_attempts": attempt - 1, **({"lane": args.lane} if args.lane else {}), **({"decision": DECISION} if DECISION else {}), **result}
+                record = {"round": number, "scenario": scenario, "method": method, "started": started, "invalid_attempts": attempt - 1, **({"lane": args.lane} if args.lane else {}), **({"decision": DECISION} if DECISION else {}), **({"mirror": MIRROR} if MIRROR else {}), **result}
                 with args.output.open("a") as f:
                     f.write(json.dumps(record) + "\n")
                 print(f"{number:>3} {scenario:<9} {method:<9} {result['outcome']:<11} failed={result['failed']:<5} slow={result['slow']:<5} "

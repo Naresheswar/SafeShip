@@ -47,7 +47,7 @@ type SafeReleaseReconciler struct {
 	client.Client
 	// Secrets reads Secrets directly, so the controller needs no permission to list them.
 	Secrets  client.Reader
-	Metrics  metrics.Source
+	Metrics  metrics.MirrorSource
 	HTTP     *http.Client
 	Recorder events.EventRecorder
 	Now      func() time.Time
@@ -232,15 +232,20 @@ func shorten(s string, limit int) string {
 // progress applies the current traffic step, checks health and maybe moves on.
 func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeRelease) (ctrl.Result, error) {
 	st, spec := &sr.Status, &sr.Spec
-	step := spec.Steps[st.CurrentStep]
+	step, mirror := spec.Steps[st.CurrentStep], int32(0)
+	place := fmt.Sprintf("at %d%% traffic", step.Weight)
+	if mirroring(sr) {
+		// Copied requests are step zero: judged like the others, but no user sees them.
+		step, mirror, place = v1alpha1.Step{Wait: spec.Mirror.Wait}, spec.Mirror.Percent, "with copied requests"
+	}
 	interval := spec.Analysis.Interval.Duration
 
-	if err := r.applyWeight(ctx, sr, step.Weight); err != nil {
+	if err := r.applyTraffic(ctx, sr, step.Weight, mirror); err != nil {
 		return ctrl.Result{}, err
 	}
 	now := r.now()
-	if st.TrafficStartedAt == nil {
-		st.TrafficStartedAt = &now
+	if started := measuredSince(sr); *started == nil {
+		*started = &now
 	}
 	if st.StepStartedAt == nil {
 		st.StepStartedAt = &now
@@ -263,7 +268,7 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 	}
 
 	// The canary Service name is reused, so never look at data from before this release.
-	window := min(spec.Analysis.Window.Duration, now.Sub(st.TrafficStartedAt.Time))
+	window := min(spec.Analysis.Window.Duration, now.Sub((*measuredSince(sr)).Time))
 	if window < minWindow {
 		return ctrl.Result{RequeueAfter: minWindow - window}, nil
 	}
@@ -294,7 +299,7 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 		st.WaitingForDataSince = nil
 		st.ConsecutiveFailures++
 		if st.ConsecutiveFailures >= spec.Analysis.FailureThreshold {
-			r.beginRollback(sr, fmt.Sprintf("at %d%% traffic: %s", step.Weight, reason))
+			r.beginRollback(sr, place+": "+reason)
 			return ctrl.Result{}, nil
 		}
 	case analysis.NotEnoughData:
@@ -311,6 +316,13 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 		if now.Sub(st.StepStartedAt.Time) < step.Wait.Duration {
 			break
 		}
+		if mirroring(sr) {
+			// The next pass stops the copying and starts the first real step.
+			st.MirrorFinishedAt = &now
+			st.StepStartedAt = nil
+			st.StepChecks = 0
+			return ctrl.Result{RequeueAfter: time.Millisecond}, nil
+		}
 		if int(st.CurrentStep) == len(spec.Steps)-1 {
 			r.setPhase(sr, v1alpha1.PhasePromoting)
 			return ctrl.Result{}, nil
@@ -324,9 +336,29 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 	return ctrl.Result{RequeueAfter: interval}, nil
 }
 
+// mirroring reports whether the new version still gets only copied requests.
+func mirroring(sr *v1alpha1.SafeRelease) bool {
+	return sr.Spec.Mirror != nil && sr.Status.MirrorFinishedAt == nil
+}
+
+// measuredSince is where the time is kept from which requests may be counted.
+func measuredSince(sr *v1alpha1.SafeRelease) **metav1.MicroTime {
+	if mirroring(sr) {
+		return &sr.Status.MirrorStartedAt
+	}
+	return &sr.Status.TrafficStartedAt
+}
+
+func (r *SafeReleaseReconciler) canaryHealth(ctx context.Context, sr *v1alpha1.SafeRelease, window time.Duration, at time.Time) (analysis.Health, error) {
+	if mirroring(sr) {
+		return r.Metrics.Mirrored(ctx, sr.Namespace, sr.Spec.RouteName, window, at)
+	}
+	return r.Metrics.Health(ctx, sr.Namespace, canaryKey(sr).Name, window, at)
+}
+
 // measure reads both versions over the same window. stable is nil when it gets no traffic.
 func (r *SafeReleaseReconciler) measure(ctx context.Context, sr *v1alpha1.SafeRelease, weight int32, window time.Duration, at time.Time) (analysis.Health, *analysis.Health, error) {
-	canary, err := r.Metrics.Health(ctx, sr.Namespace, canaryKey(sr).Name, window, at)
+	canary, err := r.canaryHealth(ctx, sr, window, at)
 	if err != nil || weight == 100 {
 		return canary, nil, err
 	}
@@ -387,7 +419,7 @@ func (r *SafeReleaseReconciler) rollBack(ctx context.Context, sr *v1alpha1.SafeR
 
 // returnTraffic gives stable 100%, lets open requests end, then removes the canary.
 func (r *SafeReleaseReconciler) returnTraffic(ctx context.Context, sr *v1alpha1.SafeRelease, outcome v1alpha1.Phase) (ctrl.Result, error) {
-	if err := r.applyWeight(ctx, sr, 0); err != nil {
+	if err := r.applyTraffic(ctx, sr, 0, 0); err != nil {
 		return ctrl.Result{}, err
 	}
 	if sr.Status.TrafficRestoredAt == nil {
@@ -510,8 +542,8 @@ func (r *SafeReleaseReconciler) announce(ctx context.Context, sr *v1alpha1.SafeR
 	}
 }
 
-func (r *SafeReleaseReconciler) applyWeight(ctx context.Context, sr *v1alpha1.SafeRelease, weight int32) error {
-	if err := r.setRouteWeight(ctx, sr, weight); err != nil {
+func (r *SafeReleaseReconciler) applyTraffic(ctx context.Context, sr *v1alpha1.SafeRelease, weight, mirrorPercent int32) error {
+	if err := r.setRoute(ctx, sr, weight, mirrorPercent); err != nil {
 		return fmt.Errorf("sending %d%% to the canary: %w", weight, err)
 	}
 	sr.Status.CanaryWeight = weight

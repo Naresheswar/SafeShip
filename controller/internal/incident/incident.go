@@ -57,9 +57,9 @@ func (c Collector) Collect(ctx context.Context, m notify.Message) (Report, error
 	if err != nil {
 		return r, fmt.Errorf("finishedAt: %w", err)
 	}
-	start := end.Add(-5 * time.Minute) // for a version that never got traffic
+	start := end.Add(-5 * time.Minute) // for a version that never served users
 	if m.TrafficStartedAt == "" {
-		r.Missing = append(r.Missing, "metrics: the new version never got traffic")
+		r.Missing = append(r.Missing, "metrics: the new version never served a user")
 	} else {
 		if start, err = time.Parse(time.RFC3339, m.TrafficStartedAt); err != nil {
 			return r, fmt.Errorf("trafficStartedAt: %w", err)

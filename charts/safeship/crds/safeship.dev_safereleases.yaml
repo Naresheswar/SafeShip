@@ -185,6 +185,29 @@ spec:
                 maxLength: 512
                 pattern: ^[^@\s]+@sha256:[a-f0-9]{64}$
                 type: string
+              mirror:
+                description: Mirror tests the new version with copied requests first.
+                  Optional.
+                properties:
+                  percent:
+                    default: 100
+                    description: |-
+                      Percent of the GET and HEAD requests that are copied. Requests that may
+                      change data are never copied.
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  wait:
+                    description: Wait is the minimum time to watch the copies before
+                      real traffic starts.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be at least 10s
+                      rule: duration(self) >= duration('10s')
+                required:
+                - wait
+                type: object
               routeName:
                 description: RouteName is the HTTPRoute that splits traffic between
                   both Services.
@@ -340,6 +363,14 @@ spec:
                 - result
                 - time
                 type: object
+              mirrorFinishedAt:
+                format: date-time
+                type: string
+              mirrorStartedAt:
+                description: MirrorStartedAt and MirrorFinishedAt are set if requests
+                  are copied first.
+                format: date-time
+                type: string
               notification:
                 description: Notification records delivery of the webhook.
                 properties:
@@ -402,7 +433,8 @@ spec:
                 format: date-time
                 type: string
               trafficStartedAt:
-                description: TrafficStartedAt is when the canary got its first traffic.
+                description: TrafficStartedAt is when the canary served its first
+                  users.
                 format: date-time
                 type: string
               waitingForDataSince:

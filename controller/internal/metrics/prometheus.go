@@ -22,6 +22,13 @@ type Source interface {
 	Health(ctx context.Context, namespace, service string, window time.Duration, at time.Time) (analysis.Health, error)
 }
 
+// MirrorSource also reports the health of copied requests. Envoy counts them
+// separately, so they never mix with the requests of users.
+type MirrorSource interface {
+	Source
+	Mirrored(ctx context.Context, namespace, route string, window time.Duration, at time.Time) (analysis.Health, error)
+}
+
 // Prometheus reads the metrics that Envoy records for each Service.
 // Measuring at Envoy also counts requests that a crashed app never answered.
 type Prometheus struct {
@@ -29,11 +36,20 @@ type Prometheus struct {
 	HTTP *http.Client
 }
 
-var _ Source = Prometheus{}
+var _ MirrorSource = Prometheus{}
 
 const envoyUp = `max(up{job="monitoring/envoy-proxy"})`
 
 func (p Prometheus) Health(ctx context.Context, namespace, service string, window time.Duration, at time.Time) (analysis.Health, error) {
+	return p.cluster(ctx, fmt.Sprintf("service/%s/%s/.*", namespace, service), window, at)
+}
+
+func (p Prometheus) Mirrored(ctx context.Context, namespace, route string, window time.Duration, at time.Time) (analysis.Health, error) {
+	return p.cluster(ctx, fmt.Sprintf("httproute/%s/%s/rule/.*-mirror-.*", namespace, route), window, at)
+}
+
+// cluster reads one group of requests. The name is a regular expression.
+func (p Prometheus) cluster(ctx context.Context, name string, window time.Duration, at time.Time) (analysis.Health, error) {
 	// Without this check, a broken Envoy scrape would look like "no traffic".
 	up, err := p.query(ctx, envoyUp, at)
 	if err != nil {
@@ -43,7 +59,7 @@ func (p Prometheus) Health(ctx context.Context, namespace, service string, windo
 		return analysis.Health{}, errors.New("prometheus is not receiving Envoy metrics")
 	}
 
-	cluster := fmt.Sprintf(`envoy_cluster_name=~"service/%s/%s/.*"`, namespace, service)
+	cluster := fmt.Sprintf(`envoy_cluster_name=~%q`, name)
 	seconds := int(window.Seconds())
 	queries := []string{
 		fmt.Sprintf(`sum(increase(envoy_cluster_upstream_rq_xx{%s}[%ds])) or vector(0)`, cluster, seconds),

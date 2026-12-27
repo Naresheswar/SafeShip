@@ -27,7 +27,8 @@ spec:
     automated: { prune: true, selfHeal: true }
     # Keep the old SafeRelease until the new one exists.
     syncOptions: [RespectIgnoreDifferences=true, PruneLast=true]
-  # SafeShip owns these two fields. Without this, Argo CD would undo every step.
+  # SafeShip owns these fields and the rule that copies requests. Without this,
+  # Argo CD would undo every step.
   ignoreDifferences:
     - { group: apps, kind: Deployment, name: demo-app-stable, jqPathExpressions: [".spec.template.spec.containers[].image"] }
-    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo-app, jqPathExpressions: [".spec.rules[].backendRefs[].weight"] }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo-app, jqPathExpressions: [".spec.rules[].backendRefs[].weight", '.spec.rules[] | select(any(.filters[]?; .type == "RequestMirror"))'] }

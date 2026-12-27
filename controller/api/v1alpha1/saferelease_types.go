@@ -128,6 +128,21 @@ type Analysis struct {
 	MaxRestarts int32 `json:"maxRestarts"`
 }
 
+// Mirror copies read-only user requests to the new version before it serves
+// anyone. Users always get the answer of the current version.
+type Mirror struct {
+	// Percent of the GET and HEAD requests that are copied. Requests that may
+	// change data are never copied.
+	// +kubebuilder:default=100
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	Percent int32 `json:"percent,omitempty"`
+	// Wait is the minimum time to watch the copies before real traffic starts.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('10s')",message="must be at least 10s"
+	Wait metav1.Duration `json:"wait"`
+}
+
 // Timeouts limit how long a release may wait.
 type Timeouts struct {
 	// Startup limits how long new pods may take to become ready.
@@ -173,6 +188,9 @@ type SafeReleaseSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self[size(self)-1].weight == 100",message="the last step must have weight 100"
 	// +kubebuilder:validation:XValidation:rule="self.map(s, s.weight).isSorted() && self.all(s, self.exists_one(t, t.weight == s.weight))",message="step weights must increase"
 	Steps []Step `json:"steps"`
+	// Mirror tests the new version with copied requests first. Optional.
+	// +optional
+	Mirror *Mirror `json:"mirror,omitempty"`
 	// +kubebuilder:default={}
 	// +optional
 	Analysis Analysis `json:"analysis,omitzero"`
@@ -229,7 +247,12 @@ type SafeReleaseStatus struct {
 	// PhaseStartedAt is when the current phase began.
 	// +optional
 	PhaseStartedAt *metav1.MicroTime `json:"phaseStartedAt,omitempty"`
-	// TrafficStartedAt is when the canary got its first traffic.
+	// MirrorStartedAt and MirrorFinishedAt are set if requests are copied first.
+	// +optional
+	MirrorStartedAt *metav1.MicroTime `json:"mirrorStartedAt,omitempty"`
+	// +optional
+	MirrorFinishedAt *metav1.MicroTime `json:"mirrorFinishedAt,omitempty"`
+	// TrafficStartedAt is when the canary served its first users.
 	// +optional
 	TrafficStartedAt *metav1.MicroTime `json:"trafficStartedAt,omitempty"`
 	// StepStartedAt is when traffic reached the current step.

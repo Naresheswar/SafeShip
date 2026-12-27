@@ -3,7 +3,7 @@ export PATH := $(HOME)/.local/bin:$(HOME)/.local/go/bin:$(PATH)
 SHELL := /bin/bash
 V ?= v2
 
-.PHONY: help up tools load release status test e2e experiment report down
+.PHONY: help up tools load release status gitops test e2e chaos compare experiment report down
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -26,11 +26,14 @@ tools: ## Install the pinned command line tools if any is missing
 load: ## Send steady traffic (needed for releases); stop with Ctrl+C
 	DURATION=60m k6 run load/steady.js
 
-release: ## Start a release: make release V=errors (v1 v2 errors slow crash leak overload unsigned)
+release: ## Start a release: make release V=errors (v1 v2 errors subtle slow crash leak overload unsigned)
 	scripts/release.sh $(V)
 
 status: ## Follow the releases
 	kubectl -n demo get safereleases --watch
+
+gitops: ## Install Argo CD, which releases the version in gitops/release.yaml
+	scripts/argocd-up.sh
 
 test: ## Run all unit and API tests (needs Go and Python)
 	cd demo-app && python3 -m pytest -q
@@ -38,6 +41,12 @@ test: ## Run all unit and API tests (needs Go and Python)
 
 e2e: ## Check a healthy and two bad releases on the live cluster
 	scripts/e2e.sh
+
+chaos: ## Break the network, a pod and the memory during releases
+	scripts/chaos.sh
+
+compare: ## Compare the decision methods and copied requests (many hours)
+	scripts/compare-methods.sh
 
 experiment: ## Run the full experiment (many hours, can be stopped and continued)
 	python3 experiments/run.py --rounds 10

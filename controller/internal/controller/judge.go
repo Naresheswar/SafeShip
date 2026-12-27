@@ -23,8 +23,8 @@ func (r *SafeReleaseReconciler) judge(ctx context.Context, sr *v1alpha1.SafeRele
 			return "", "", fmt.Errorf("reading sloPercent: %w", err)
 		}
 		// The recent window must also start after this release got traffic.
-		short := min(max(a.Window.Duration/3, minWindow), at.Sub(st.TrafficStartedAt.Time))
-		recent, err := r.Metrics.Health(ctx, sr.Namespace, canaryKey(sr).Name, short, at)
+		short := min(max(a.Window.Duration/3, minWindow), at.Sub((*measuredSince(sr)).Time))
+		recent, err := r.canaryHealth(ctx, sr, short, at)
 		if err != nil {
 			return "", "", err
 		}
@@ -38,7 +38,7 @@ func (r *SafeReleaseReconciler) judge(ctx context.Context, sr *v1alpha1.SafeRele
 		if sinceStep < minWindow {
 			return analysis.NotEnoughData, "the step has just started", nil
 		}
-		c, err := r.Metrics.Health(ctx, sr.Namespace, canaryKey(sr).Name, sinceStep, at)
+		c, err := r.canaryHealth(ctx, sr, sinceStep, at)
 		if err != nil {
 			return "", "", err
 		}

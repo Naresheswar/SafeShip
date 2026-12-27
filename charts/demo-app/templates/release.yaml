@@ -15,5 +15,8 @@ spec:
     {{- range $weight := list 5 25 50 100 }}
     - { weight: {{ $weight }}, wait: {{ $.Values.stepWait }} }
     {{- end }}
+  {{- with $.Values.mirrorWait }}
+  mirror: { wait: {{ . }} }
+  {{- end }}
   webhookSecretRef: { name: safeship-webhook }
 {{- end }}

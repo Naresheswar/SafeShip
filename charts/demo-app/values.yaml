@@ -4,6 +4,8 @@ initialImage: ""
 image: ""
 method: FixedLimits
 stepWait: 60s
+# Test with copied read-only requests first, for example 60s. Empty skips this.
+mirrorWait: ""
 # Only for tests that run several apps behind one gateway.
 hostname: ""
 # Where traces go. Empty turns tracing off.
