@@ -13,13 +13,17 @@ flowchart LR
   sr[/SafeRelease/] <-- request and saved state --> ctl
   ctl -- traffic weights --> envoy
   ctl -- creates and removes --> canary
-  ctl -- outcome --> hook([Webhook])
+  ctl -- outcome --> rep[Reporter]
   prom --> graf[Grafana dashboard]
+  prom & loki[(Loki logs)] & tempo[(Tempo traces)] --> rep
+  rep -- pull request after a rollback --> git[/Git/]
+  git --> argo[Argo CD] -- wanted version --> sr
+  canary & stable -. signature check .- kyv[Kyverno]
 ```
 
 ## Try it
 
-You need Linux or Ubuntu in WSL 2, Docker, `make`, about 5 GB of free memory and
+You need Linux or Ubuntu in WSL 2, Docker, `make`, about 6 GB of free memory and
 an internet connection. Everything runs on your computer and costs nothing.
 
 ```bash
@@ -31,6 +35,14 @@ make release V=v2       # a healthy version
 ```
 
 The dashboard is at <http://localhost:3000/d/safeship>. `make down` deletes everything.
+
+| Also try | What it shows |
+|---|---|
+| `make release V=unsigned` | An unsigned image is refused, and the release ends at once |
+| `MIRROR=60 make release V=overload` | Copied requests find a fault before any user does |
+| `METHOD=Statistical make release V=subtle` | Another way to judge errors ([docs/decisions.md](docs/decisions.md)) |
+| `make chaos` | A slow network, a stopped pod and full memory during releases |
+| `make gitops` | Argo CD follows `gitops/release.yaml` |
 
 WSL stops when no Ubuntu terminal is open. Run `make up` again to continue.
 
@@ -53,6 +65,8 @@ spec:                       # cannot be changed after creation
 
 At each step SafeShip compares both versions over the same time window. It moves
 on after enough healthy checks, and rolls back after two failed checks in a row.
+After a rollback, the reporter collects metrics, logs and traces in one incident report
+and opens a pull request, so that Git does not ask for the bad version again.
 [docs/design.md](docs/design.md) explains every rule and default.
 
 ## Results
@@ -95,6 +109,10 @@ SafeShip does not manage database changes. The usual answer is to split them:
 - All SafeShip pods run as a normal user with a read-only file system and no extra privileges.
 - Images, base images and pipeline actions are pinned by digest or commit.
 - Passwords and webhook addresses are created at setup and are never in Git.
+- Only signed images can run. Kyverno checks the signature of every pod. Images built on
+  your computer use a local key, and the pipeline signs with its GitHub identity.
+- The pipeline attaches a list of all packages (SBOM) to each published image.
+- The controller has no GitHub token, and the reporter that has one cannot change the cluster.
 - The pipeline fails on known serious vulnerabilities that have a fix, on secrets and on unsafe settings.
 
 ## Repository
@@ -103,7 +121,8 @@ SafeShip does not manage database changes. The usual answer is to split them:
 |---|---|
 | `demo-app/` | FastAPI service with switchable faults |
 | `controller/` | The Go controller, built with Kubebuilder |
-| `deploy/` | Cluster, gateway, monitoring and app settings |
+| `charts/` | Helm charts for SafeShip and the demo app |
+| `deploy/` | Cluster, gateway, monitoring, policy, GitOps and chaos settings |
 | `experiments/` | Experiment runner, raw results and report |
 | `infra/terraform/` | The same local cluster as Terraform code |
-| `docs/` | [Design](docs/design.md), [runbook](docs/runbook.md), [demo script](docs/demo.md) and [Go exercises](docs/go-week/README.md) |
+| `docs/` | [Design](docs/design.md), [runbook](docs/runbook.md), [decision methods](docs/decisions.md), [demo script](docs/demo.md), [interview questions](docs/interview.md) and [Go exercises](docs/go-week/README.md) |

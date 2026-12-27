@@ -15,6 +15,26 @@ Users are already on the old version.
 2. Open the dashboard at the time of the release and compare the error rate and response time.
 3. Fix the problem, build a new image and create a new SafeRelease. A finished one cannot restart.
 
+The incident report has metrics, log lines and failed requests in one place:
+
+```bash
+kubectl -n safeship-system port-forward service/safeship-reporter 8082:80
+curl localhost:8082/reports/<release>
+```
+
+It is kept in memory. After a restart, find it in the log of `deployment/safeship-reporter`.
+
+With GitOps, merge the pull request "Roll back ..." so that Git asks for the version that is
+running. Until then Git still names the bad version, but the finished release does not start again.
+
+## A release says "Kubernetes refused the new version"
+
+Usually the image is not signed. Sign it with `scripts/sign.sh <image>`, or let the pipeline
+build it. Do not turn the policy off. The message names the rule that refused it.
+
+If nothing at all can start, check Kyverno. The policy refuses everything while it is down:
+`kubectl -n kyverno get pods`.
+
 ## A release is Paused
 
 SafeShip cannot read metrics. It keeps the traffic share and rolls back after 5 minutes.

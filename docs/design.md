@@ -31,6 +31,7 @@ stateDiagram-v2
 | Too few requests | Stay, then roll back | 100 requests per version, 5 min |
 | Prometheus or Envoy metrics missing | Pause and never promote, then roll back | 5 min |
 | Metrics return after a pause | The current step starts again | |
+| Copied requests (`mirror`, optional) | Judged like a step before the first users | off |
 | New pods not ready | Roll back; users never saw the new version | 2 min |
 | New pods restart | Roll back | more than 1 restart |
 | New release during an active one | The newest wins. The active one returns to stable first, then the new one starts at 5% | |
@@ -55,6 +56,22 @@ and only the absolute limits apply.
 every request, including those that got no answer. Envoy Gateway normally merges the
 metrics of weighted backends. The `mergeBackends` setting in
 [gateway.yaml](../deploy/gateway/gateway.yaml) keeps them separate. SafeShip depends on it.
+
+**Copied requests are a step with 0% traffic.** They need no extra state. Pauses, failed
+checks and rollbacks work as in every other step. Envoy counts copies under another name,
+so they never mix with the requests of users.
+
+**The program that changes the cluster has no GitHub token.** A separate reporter receives
+the webhook, collects metrics, logs and traces, and opens the rollback pull request. It has
+no Kubernetes token. If it is down, the controller repeats the message.
+
+**A person merges the rollback pull request.** The cluster is already safe at that point.
+The pull request only makes Git say the same, so that Argo CD does not bring the bad
+version back. It has numbers but no log lines, because logs can contain private data.
+
+**Argo CD and SafeShip own different fields.** Git says which version is wanted. SafeShip
+owns the running image and the traffic weights, and Argo CD ignores those. The name of a
+SafeRelease contains the image digest, so a new image creates a new release.
 
 **Two Deployments.** The old pods keep running during the whole release, so a rollback
 only changes two numbers in the HTTPRoute. The cost is twice the pods for a few minutes.

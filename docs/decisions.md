@@ -43,10 +43,24 @@ At 100% the current version gets no traffic, so this method uses the fixed limit
 It assumes that errors are independent. Errors often come in groups, for example when a
 database is slow, and then it can be too confident.
 
+## Copied requests before real users
+
+`spec.mirror` adds a step before the first users: Envoy copies GET and HEAD requests to
+the new version and throws its answers away. Users always get the answer of the current
+version. The copies are judged with the chosen method, like any other step.
+
+- **Requests that may change data are never copied.** A copied payment would charge twice.
+  SafeShip adds a separate route rule for GET and HEAD, so all other requests cannot match it.
+  This only works if GET requests in the app really do not change anything.
+- By default every such request is copied, so the new version gets the full load at once.
+  Faults that only appear under load show up before a user is affected.
+- It costs extra work for databases and services behind the app, and it proves nothing
+  about writes. So the normal steps still follow.
+
 ## How the methods are compared
 
 `scripts/compare-methods.sh` runs the same releases with each method at the same time,
-in separate namespaces. One extra case was added before any run was made: `subtle`,
+in separate namespaces. A fourth group uses fixed limits after a minute of copied requests. One extra case was added before any run was made: `subtle`,
 with 3% errors. It stays inside the fixed limits (5%, and 3 points above the normal 0.5%)
 and uses the error budget about 6 times too fast, right at the limit. So the methods
 are expected to disagree there.

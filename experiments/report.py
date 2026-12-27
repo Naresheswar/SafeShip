@@ -11,6 +11,7 @@ NAMES = {
     "errors": "10% errors", "slow": "Slow responses (+300 ms)", "crash": "Crash on start",
     "leak": "Slow memory leak", "overload": "Fault only under load", "v2": "Healthy",
 }
+WAYS = {"FixedLimits": "Fixed limits", "ErrorBudget": "Error budget", "Statistical": "Statistical test", "Mirror": "Copied requests, then fixed limits"}
 
 
 def upper_bound(events, n, confidence=0.95):
@@ -41,8 +42,59 @@ def table(header, rows):
     return "\n".join(["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *("| " + " | ".join(map(str, r)) + " |" for r in rows)])
 
 
+def read(paths):
+    return [json.loads(line) for p in sorted(paths) for line in p.read_text().splitlines()]
+
+
+def targets(ship, false, healthy):
+    """Compares the goals that were set before the experiment with what was measured."""
+    after = [r["detect_after_enough_data_seconds"] for r in ship("errors") if r.get("detect_after_enough_data_seconds") is not None]
+    restore = [r["restore_seconds"] for s in NAMES if s != "v2" for r in ship(s) if r.get("restore_seconds") is not None]
+    rows = []
+    if after:
+        rows.append(["Detect 10% errors within 60 s of enough traffic", f"slowest of {len(after)} runs: {max(after):.0f} s", "met" if max(after) <= 60 else "not met"])
+    if restore:
+        rows.append(["Return traffic within 15 s of the decision", f"slowest of {len(restore)} runs: {max(restore):.2f} s", "met" if max(restore) <= 15 else "not met"])
+    if healthy:
+        limit = 100 * upper_bound(len(false), len(healthy))
+        rows.append(["At most 5% false rollbacks", f"{share(len(false), len(healthy))}, true rate below {limit:.1f}%", "met" if limit <= 5 else "not shown"])
+    return table(["Goal", "Measured", "Result"], rows)
+
+
+def compare_methods():
+    """The section about decision methods, or nothing if they were not compared yet."""
+    results = {way: read([p]) for way in WAYS if (p := HERE / "results" / "methods" / f"{way}.jsonl").exists()}
+    if not results:
+        return []
+    names = {**NAMES, "subtle": "3% errors"}
+    summary, detect, failed = [], [], []
+    for way, runs in results.items():
+        bad = [r for r in runs if r["scenario"] not in ("v2", "subtle")]
+        subtle = [r for r in runs if r["scenario"] == "subtle"]
+        good = [r for r in runs if r["scenario"] == "v2"]
+        caught = [sum(r["outcome"] == "RolledBack" for r in group) for group in (bad, subtle, good)]
+        summary.append([WAYS[way], share(caught[0], len(bad)), share(caught[1], len(subtle)), share(caught[2], len(good))])
+    for s in ("errors", "subtle", "slow", "crash", "leak", "overload"):
+        groups = [[r for r in runs if r["scenario"] == s] for runs in results.values()]
+        detect.append([names[s], *(spread([r for r in g if r["outcome"] == "RolledBack"], "detect_seconds", 0, " s") for g in groups)])
+        failed.append([names[s], *(spread(g, "failed") for g in groups)])
+    invalid = sum(r["invalid_attempts"] for runs in results.values() for r in runs)
+    header = ["Release", *(WAYS[way] for way in results)]
+    return [
+        "## Decision methods", "",
+        "[docs/decisions.md](../docs/decisions.md) explains the methods. All of them ran at the same time in separate",
+        f"namespaces, so they shared the same processor and noise. {invalid} attempts were repeated because the test setup failed.",
+        "These runs are not part of the numbers above.", "",
+        table(["Method", "Five clear faults rolled back", "3% errors rolled back", "Healthy releases rolled back by mistake"], summary), "",
+        "Time to detect, from the first request (real or copied) to the decision:", "",
+        table(header, detect), "",
+        "Failed requests that users saw. About 80 per run are normal, and about 15 more with copied requests, because those runs are 60 seconds longer:", "",
+        table(header, failed), "",
+    ]
+
+
 def main():
-    runs = [json.loads(line) for line in "".join(p.read_text() for p in sorted((HERE / "results").glob("*.jsonl"))).splitlines()]
+    runs = read((HERE / "results").glob("*.jsonl"))
     lanes = [r for r in runs if "lane" in r]
     runs_alone = [r for r in runs if "lane" not in r]
 
@@ -85,7 +137,10 @@ def main():
         "- All versions, including healthy ones, fail 0.5% of requests on purpose. About 80 failed requests per run are therefore normal.",
         "- A request is slow if it succeeds but takes more than 250 ms.",
         *([f"- {len(lanes)} more healthy releases ran in {len({r['lane'] for r in lanes})} separate namespaces at the same time. They share the processor, which adds noise. They count only for false rollbacks, not for the user impact table."] if lanes else []),
+        "- While some runs were active, unit tests of the next version ran at the lowest priority on the same computer. This may add a little noise.",
         "- Values are the median, with the lowest and highest in brackets.", "",
+        "## Goals", "",
+        targets(lambda s: pick(s, "safeship"), false, healthy), "",
         "## Detection and rollback", "",
         table(["Bad release", "Rolled back", "Time to detect", "Decision to restored route", "Decision to last bad answer", "Traffic step"], detection), "",
         "Time to detect starts with the first traffic to the new version, or with the release if it never got traffic.",
@@ -100,6 +155,7 @@ def main():
     ]
     for r in missed + false:
         lines.append(f"  - Round {r['round']}, {NAMES[r['scenario']]}: {r['outcome']}. {r.get('reason', '')}")
+    lines += ["", *compare_methods()] if (missed or false) else compare_methods()
     (HERE / "REPORT.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {HERE / 'REPORT.md'}")
 
