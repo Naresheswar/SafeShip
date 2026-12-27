@@ -21,7 +21,10 @@ type Message struct {
 	Reason      string `json:"reason,omitempty"`
 	Image       string `json:"image"`
 	StableImage string `json:"stableImage,omitempty"`
-	FinishedAt  string `json:"finishedAt"`
+	Namespace   string `json:"namespace"`
+	// TrafficStartedAt is empty if the new version never got traffic.
+	TrafficStartedAt string `json:"trafficStartedAt,omitempty"`
+	FinishedAt       string `json:"finishedAt"`
 }
 
 // Send posts the message. Errors never contain the URL, because webhook URLs

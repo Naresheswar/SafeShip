@@ -417,6 +417,10 @@ func (r *SafeReleaseReconciler) sendWebhook(ctx context.Context, sr *v1alpha1.Sa
 	if err := r.Secrets.Get(ctx, key, secret); err != nil {
 		return fmt.Errorf("reading the webhook Secret: %w", err)
 	}
+	trafficStartedAt := ""
+	if t := sr.Status.TrafficStartedAt; t != nil {
+		trafficStartedAt = t.UTC().Format(time.RFC3339)
+	}
 	return notify.Send(ctx, r.HTTP, string(secret.Data["url"]), notify.Message{
 		ID:          string(sr.UID),
 		Release:     sr.Name,
@@ -425,7 +429,10 @@ func (r *SafeReleaseReconciler) sendWebhook(ctx context.Context, sr *v1alpha1.Sa
 		Reason:      sr.Status.Reason,
 		Image:       sr.Spec.Image,
 		StableImage: sr.Status.StableImage,
-		FinishedAt:  sr.Status.FinishedAt.UTC().Format(time.RFC3339),
+		Namespace:   sr.Namespace,
+
+		TrafficStartedAt: trafficStartedAt,
+		FinishedAt:       sr.Status.FinishedAt.UTC().Format(time.RFC3339),
 	})
 }
 
