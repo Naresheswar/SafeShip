@@ -290,6 +290,42 @@ func TestOneBadCheckIsForgiven(t *testing.T) {
 	}
 }
 
+func TestDecisionMethods(t *testing.T) {
+	// 4% errors: inside the fixed limits here, but eight times the 0.5% budget
+	// and clearly worse than stable for the statistical test.
+	four := analysis.Health{Requests: 1000, Errors: 40, P95Ms: 30}
+	slow := analysis.Health{Requests: 1000, Errors: 5, P95Ms: 300}
+	tests := []struct {
+		name   string
+		method v1alpha1.Method
+		canary analysis.Health
+		want   v1alpha1.Phase
+		reason string
+	}{
+		{"fixed limits accept 4%", v1alpha1.MethodFixedLimits, four, v1alpha1.PhaseSucceeded, ""},
+		{"error budget rejects 4%", v1alpha1.MethodErrorBudget, four, v1alpha1.PhaseRolledBack, "burns 8.0 times too fast"},
+		{"statistical rejects 4%", v1alpha1.MethodStatistical, four, v1alpha1.PhaseRolledBack, "not explained by luck"},
+		{"error budget accepts healthy", v1alpha1.MethodErrorBudget, healthy, v1alpha1.PhaseSucceeded, ""},
+		{"statistical accepts healthy", v1alpha1.MethodStatistical, healthy, v1alpha1.PhaseSucceeded, ""},
+		{"error budget still checks time", v1alpha1.MethodErrorBudget, slow, v1alpha1.PhaseRolledBack, "p95"},
+		{"statistical still checks time", v1alpha1.MethodStatistical, slow, v1alpha1.PhaseRolledBack, "p95"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.canary = func(int32) (analysis.Health, error) { return tt.canary, nil }
+			sr := h.release("r", image("1"))
+			sr.Spec.Analysis.Method = tt.method
+			sr.Spec.Analysis.MaxErrorRateIncreasePoints = 5
+			h.must(k8s.Create(h.ctx, sr))
+			sr = h.runUntil("r", finishedRelease)
+			if sr.Status.Phase != tt.want || !strings.Contains(sr.Status.Reason, tt.reason) {
+				t.Errorf("phase = %s, reason = %q; want %s with %q", sr.Status.Phase, sr.Status.Reason, tt.want, tt.reason)
+			}
+		})
+	}
+}
+
 func TestFaultAtHighTraffic(t *testing.T) {
 	h := newHarness(t)
 	h.canary = func(weight int32) (analysis.Health, error) {

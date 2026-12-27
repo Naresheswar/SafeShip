@@ -244,6 +244,11 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 	}
 
 	canary, stable, err := r.measure(ctx, sr, step.Weight, window, now.Time)
+	var result analysis.Result
+	var reason string
+	if err == nil {
+		result, reason, err = r.judge(ctx, sr, stable, canary, now.Time)
+	}
 	if err != nil {
 		return r.pause(ctx, sr, now, err)
 	}
@@ -251,9 +256,11 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 		// Nobody was watching during the outage, so this step starts again.
 		r.setPhase(sr, v1alpha1.PhaseProgressing)
 		st.StepStartedAt = &now
+		st.StepChecks = 0
+	} else {
+		st.StepChecks++
 	}
 
-	result, reason := analysis.Decide(stable, canary, limits(spec.Analysis))
 	st.LastDecision = &v1alpha1.Decision{Time: now, Result: string(result), Reason: reason, Canary: toStatus(&canary), Stable: toStatus(stable)}
 	decisions.WithLabelValues(spec.AppName, string(result)).Inc()
 
@@ -286,6 +293,7 @@ func (r *SafeReleaseReconciler) progress(ctx context.Context, sr *v1alpha1.SafeR
 		// Save the new step first. The next pass moves the traffic.
 		st.CurrentStep++
 		st.StepStartedAt = nil
+		st.StepChecks = 0
 		return ctrl.Result{RequeueAfter: time.Millisecond}, nil
 	}
 	return ctrl.Result{RequeueAfter: interval}, nil

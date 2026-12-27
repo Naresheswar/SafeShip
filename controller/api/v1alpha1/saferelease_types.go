@@ -39,8 +39,45 @@ type Step struct {
 	Wait metav1.Duration `json:"wait"`
 }
 
+// Method is how error rates are judged. Response time limits always apply.
+// +kubebuilder:validation:Enum=FixedLimits;ErrorBudget;Statistical
+type Method string
+
+const (
+	MethodFixedLimits Method = "FixedLimits"
+	MethodErrorBudget Method = "ErrorBudget"
+	MethodStatistical Method = "Statistical"
+)
+
 // Analysis says how the new version is compared with the current one.
 type Analysis struct {
+	// Method selects how error rates are judged. See docs/decisions.md.
+	// +kubebuilder:default=FixedLimits
+	// +optional
+	Method Method `json:"method,omitempty"`
+	// SLOPercent is the share of requests that must succeed. Used by ErrorBudget.
+	// It is text because Kubernetes APIs avoid decimal numbers.
+	// +kubebuilder:default="99.5"
+	// +kubebuilder:validation:Pattern=`^[1-9]?[0-9](\.[0-9]{1,3})?$`
+	// +optional
+	SLOPercent string `json:"sloPercent,omitempty"`
+	// MaxBurnRate is how many times too fast the error budget may be used. Used by ErrorBudget.
+	// +kubebuilder:default=6
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	MaxBurnRate int32 `json:"maxBurnRate,omitempty"`
+	// FalseAlarmPercent is the accepted chance of rejecting a good release at one
+	// traffic step, over all its checks. Used by Statistical.
+	// +kubebuilder:default=5
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=50
+	// +optional
+	FalseAlarmPercent int32 `json:"falseAlarmPercent,omitempty"`
+	// MaxErrorRatio is how many times the stable error rate is acceptable. Used by Statistical.
+	// +kubebuilder:default=2
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	MaxErrorRatio int32 `json:"maxErrorRatio,omitempty"`
 	// Window is how far back metrics are read. Both versions use the same window.
 	// +kubebuilder:default="60s"
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('10s')",message="must be at least 10s"
@@ -201,6 +238,9 @@ type SafeReleaseStatus struct {
 	// WaitingForDataSince is set while there are too few requests.
 	// +optional
 	WaitingForDataSince *metav1.MicroTime `json:"waitingForDataSince,omitempty"`
+	// StepChecks counts the checks made at the current step.
+	// +optional
+	StepChecks int32 `json:"stepChecks,omitempty"`
 	// +optional
 	ConsecutiveFailures int32 `json:"consecutiveFailures,omitempty"`
 	// +optional
