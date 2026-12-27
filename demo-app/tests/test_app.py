@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -82,3 +83,25 @@ def test_crash_on_start_exits():
     )
     assert result.returncode == 1
     assert "crash on start" in result.stderr
+
+
+def test_failures_are_logged(client, capsys):
+    demo.faults.error_rate = 1.0
+    client.get("/")
+    line = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert line["level"] == "error" and len(line["trace_id"]) == 32
+
+
+def test_failed_requests_are_traced(client, monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    spans = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(spans))
+    monkeypatch.setattr(demo, "tracer", provider.get_tracer("test"))
+    client.get("/")
+    demo.faults.error_rate = 1.0
+    client.get("/")
+    assert [s.status.is_ok for s in spans.get_finished_spans()] == [True, False]

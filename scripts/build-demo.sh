@@ -11,13 +11,14 @@ declare -A FAULTS=(
   [v1]=""
   [v2]=""
   [errors]="FAULT_ERROR_RATE=0.1"
+  [subtle]="FAULT_ERROR_RATE=0.03" # a small fault, for comparing decision methods
   [slow]="FAULT_LATENCY_MS=300"
   [crash]="FAULT_CRASH_ON_START=true"
   [leak]="FAULT_LEAK_MB_PER_SECOND=1"
   [overload]="FAULT_OVERLOAD_RPS=10"
   [unsigned]=""
 )
-[ $# -gt 0 ] || set -- v1 v2 errors slow crash leak overload unsigned
+[ $# -gt 0 ] || set -- v1 v2 errors subtle slow crash leak overload unsigned
 
 mkdir -p .images
 for variant in "$@"; do

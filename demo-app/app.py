@@ -5,6 +5,7 @@ with different defaults. FAULT_API=true also allows changes while running.
 """
 
 import asyncio
+import json
 import os
 import random
 import sys
@@ -13,6 +14,8 @@ from collections import deque
 from dataclasses import asdict, dataclass, fields
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, StatusCode
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 VERSION = os.getenv("APP_VERSION", "dev")
@@ -66,6 +69,22 @@ if faults.crash_on_start:
     sys.exit("fault: crash on start")
 
 
+def start_tracing() -> None:
+    """Sends traces if an address is configured. Otherwise tracing costs nothing."""
+    if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+        provider = TracerProvider()
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+        trace.set_tracer_provider(provider)
+
+
+start_tracing()
+tracer = trace.get_tracer("demo-app")
+
+
 async def leak_forever() -> None:
     while True:
         await asyncio.sleep(1)
@@ -93,8 +112,13 @@ async def work(response: Response) -> dict:
     """The endpoint that users call."""
     start = time.perf_counter()
     failed = should_fail()
-    # Real services vary, so each request takes roughly 5 to 25 ms.
-    await asyncio.sleep(random.uniform(0.005, 0.025) + faults.latency_ms / 1000)
+    with tracer.start_as_current_span("GET /", kind=SpanKind.SERVER) as span:
+        # Real services vary, so each request takes roughly 5 to 25 ms.
+        await asyncio.sleep(random.uniform(0.005, 0.025) + faults.latency_ms / 1000)
+        if failed:
+            span.set_status(StatusCode.ERROR)
+            trace_id = f"{span.get_span_context().trace_id:032x}"
+            print(json.dumps({"level": "error", "message": "request failed", "version": VERSION, "trace_id": trace_id}), flush=True)
     response.status_code = 500 if failed else 200
     response.headers["X-App-Version"] = VERSION
     REQUESTS.labels(VERSION, response.status_code).inc()

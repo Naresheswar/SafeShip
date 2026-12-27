@@ -42,3 +42,11 @@ At 100% the current version gets no traffic, so this method uses the fixed limit
 
 It assumes that errors are independent. Errors often come in groups, for example when a
 database is slow, and then it can be too confident.
+
+## How the methods are compared
+
+`scripts/compare-methods.sh` runs the same releases with each method at the same time,
+in separate namespaces. One extra case was added before any run was made: `subtle`,
+with 3% errors. It stays inside the fixed limits (5%, and 3 points above the normal 0.5%)
+and uses the error budget about 6 times too fast, right at the limit. So the methods
+are expected to disagree there.

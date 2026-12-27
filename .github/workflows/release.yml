@@ -49,6 +49,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # proves to Sigstore that this workflow made the signature
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -85,8 +86,25 @@ jobs:
           }
           push "$CONTROLLER:$GITHUB_SHA"
           push "$APP:$GITHUB_SHA"
-          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$APP:$GITHUB_SHA" | grep -m1 "^$APP@")
-          PRINT=1 scripts/release.sh "$digest" | tee saferelease.yaml
+          digest() { docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$1:$GITHUB_SHA" | grep -m1 "^$1@"; }
+          echo "APP_DIGEST=$(digest "$APP")" >> "$GITHUB_ENV"
+          echo "CONTROLLER_DIGEST=$(digest "$CONTROLLER")" >> "$GITHUB_ENV"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: github.event_name == 'push'
+        with: { cosign-release: v3.1.7 }
+      - name: Sign, and attach the list of contents (SBOM)
+        if: github.event_name == 'push'
+        run: |
+          for image in "$APP_DIGEST" "$CONTROLLER_DIGEST"; do
+            cosign sign --yes "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image -q --format cyclonedx "${image%@*}:$GITHUB_SHA" > sbom.json
+            cosign attest --yes --type cyclonedx --predicate sbom.json "$image"
+            cosign verify "$image" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" >/dev/null
+          done
+      - name: Create the SafeRelease
+        if: github.event_name == 'push'
+        run: PRINT=1 scripts/release.sh "$APP_DIGEST" | tee saferelease.yaml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:

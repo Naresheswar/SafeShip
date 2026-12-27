@@ -1,0 +1,53 @@
+# Reads the container logs of the demo namespace from the node and sends them to
+# Loki. It needs no Kubernetes permissions: the file name says which pod wrote it.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: log-collector, namespace: monitoring }
+data:
+  config.yaml: |
+    receivers:
+      filelog:
+        include: [/var/log/pods/demo_*/*/*.log]
+        include_file_path: true
+        operators:
+          - { type: container } # adds the namespace, pod and container names
+          - type: regex_parser # demo-app-canary-7d9f-x2k -> demo-app-canary
+            parse_from: resource["k8s.pod.name"]
+            parse_to: resource
+            regex: '^(?P<deployment>.+)-[a-z0-9]+-[a-z0-9]+$'
+          - { type: move, from: 'resource["deployment"]', to: 'resource["k8s.deployment.name"]' }
+    processors:
+      batch: { timeout: 2s }
+    exporters:
+      otlphttp: { endpoint: http://loki.monitoring:3100/otlp }
+    service:
+      telemetry: { metrics: { level: none } }
+      pipelines:
+        logs: { receivers: [filelog], processors: [batch], exporters: [otlphttp] }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: log-collector, namespace: monitoring }
+spec:
+  selector: { matchLabels: { app: log-collector } }
+  template:
+    metadata: { labels: { app: log-collector } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+          args: [--config=/etc/collector/config.yaml]
+          volumeMounts:
+            - { name: config, mountPath: /etc/collector }
+            - { name: logs, mountPath: /var/log/pods, readOnly: true }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          # Log files on the node belong to root. Everything else stays locked.
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL], add: [DAC_READ_SEARCH] }
+      volumes:
+        - { name: config, configMap: { name: log-collector } }
+        - { name: logs, hostPath: { path: /var/log/pods } }

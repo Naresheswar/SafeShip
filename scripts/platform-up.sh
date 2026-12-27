@@ -19,7 +19,7 @@ kubectl apply -f deploy/namespaces.yaml
 kubectl apply -f charts/safeship/crds/
 # Do not overwrite the version that is already running.
 if ! kubectl -n demo get deployment demo-app-stable >/dev/null 2>&1; then
-  helm upgrade --install demo-app charts/demo-app -n demo --set initialImage="$(cat .images/v1)" >/dev/null
+  helm upgrade --install demo-app charts/demo-app -n demo --set initialImage="$(cat .images/v1)",otlpEndpoint=http://tempo.monitoring:4318 >/dev/null
 fi
 kubectl -n demo rollout status deployment/demo-app-stable --timeout=120s
 kubectl -n envoy-gateway-system wait gateway/safeship --for=condition=Accepted --timeout=120s

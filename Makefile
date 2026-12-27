@@ -12,6 +12,7 @@ up: tools ## Create the cluster and install everything
 	scripts/cluster-up.sh
 	scripts/build-demo.sh
 	scripts/platform-up.sh
+	scripts/observability-up.sh
 	scripts/policy-up.sh
 	scripts/deploy-controller.sh
 	@echo

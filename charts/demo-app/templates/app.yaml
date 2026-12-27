@@ -21,7 +21,13 @@ spec:
         - name: app
           image: {{ required "initialImage is needed" .Values.initialImage }}
           {{- with .Values.otlpEndpoint }}
-          env: [{ name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }]
+          # The label "track" tells the new version from the current one. SafeShip
+          # sets it on the copy that it makes, so traces name the right version.
+          env:
+            - { name: TRACK, valueFrom: { fieldRef: { fieldPath: "metadata.labels['track']" } } }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            - { name: OTEL_SERVICE_NAME, value: demo-app }
+            - { name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.namespace.name={{ $.Release.Namespace }},k8s.deployment.name=demo-app-$(TRACK)" }
           {{- end }}
           ports: [{ name: http, containerPort: 8000 }]
           readinessProbe:

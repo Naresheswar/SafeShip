@@ -1,0 +1,40 @@
+# Tempo stores traces. One small process, data kept for 3 days and lost with the pod.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: tempo, namespace: monitoring }
+data:
+  tempo.yaml: |
+    server: { http_listen_port: 3200, log_level: warn }
+    distributor:
+      receivers: { otlp: { protocols: { http: { endpoint: 0.0.0.0:4318 } } } }
+    storage:
+      trace: { backend: local, local: { path: /data/blocks }, wal: { path: /data/wal } }
+    usage_report: { reporting_enabled: false }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: tempo, namespace: monitoring }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: tempo } }
+  template:
+    metadata: { labels: { app: tempo } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: tempo
+          image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+          args: [-config.file=/etc/tempo/tempo.yaml]
+          readinessProbe: { httpGet: { path: /ready, port: 3200 } }
+          volumeMounts: [{ name: config, mountPath: /etc/tempo }, { name: data, mountPath: /data }]
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumes: [{ name: config, configMap: { name: tempo } }, { name: data, emptyDir: { sizeLimit: 2Gi } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: tempo, namespace: monitoring }
+spec:
+  selector: { app: tempo }
+  ports: [{ name: http, port: 3200 }, { name: otlp, port: 4318 }]

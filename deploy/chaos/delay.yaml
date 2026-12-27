@@ -1,0 +1,10 @@
+# Every packet from the new version arrives 300 ms late.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: { name: chaos-delay, namespace: demo }
+spec:
+  action: delay
+  mode: all
+  selector: { namespaces: [demo], labelSelectors: { track: canary } }
+  delay: { latency: 300ms }
+  duration: 10m

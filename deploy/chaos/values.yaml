@@ -1,0 +1,6 @@
+# Chaos Mesh for one small cluster. It may only break the demo namespace, which
+# must also allow it with the annotation chaos-mesh.org/inject=enabled.
+controllerManager: { replicaCount: 1, enableFilterNamespace: true }
+chaosDaemon: { runtime: containerd, socketPath: /run/containerd/containerd.sock }
+dashboard: { create: false }
+dnsServer: { create: false }

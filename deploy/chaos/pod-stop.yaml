@@ -1,0 +1,9 @@
+# One pod of the current version is killed. Users should notice little, and the
+# release should not be blamed for it.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata: { name: chaos-pod-stop, namespace: demo }
+spec:
+  action: pod-kill
+  mode: one
+  selector: { namespaces: [demo], labelSelectors: { track: stable } }
