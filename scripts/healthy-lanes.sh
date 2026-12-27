@@ -43,6 +43,8 @@ failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 
 for i in $(seq "$lanes"); do
+  # The lane's controller must still run here: it releases each SafeRelease for deletion.
+  kubectl -n "lane$i" delete safereleases --all --wait=true --timeout=120s
   kubectl delete namespace "lane$i" --wait=false
   kubectl -n safeship-system delete deployment "safeship-lane$i"
 done
