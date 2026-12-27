@@ -6,6 +6,9 @@ import { Trend } from 'k6/metrics';
 
 const served = new Trend('served', true);
 
+// HOST selects one of several apps behind the same gateway.
+const headers = __ENV.HOST ? { Host: __ENV.HOST } : {};
+
 export const options = {
   discardResponseBodies: true,
   scenarios: {
@@ -22,6 +25,6 @@ export const options = {
 };
 
 export default function () {
-  const res = http.get(__ENV.URL || 'http://localhost:8080/', { timeout: '5s' });
+  const res = http.get(__ENV.URL || 'http://localhost:8080/', { timeout: '5s', headers });
   served.add(res.timings.duration, { version: res.headers['X-App-Version'] || 'none', code: String(res.status) });
 }

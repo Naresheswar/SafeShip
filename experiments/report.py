@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds REPORT.md from the raw results. Every number comes from runs.jsonl."""
+"""Builds REPORT.md from the raw results. Every number comes from results/*.jsonl."""
 
 import json
 from math import comb
@@ -42,10 +42,12 @@ def table(header, rows):
 
 
 def main():
-    runs = [json.loads(line) for line in (HERE / "results" / "runs.jsonl").read_text().splitlines()]
+    runs = [json.loads(line) for line in "".join(p.read_text() for p in sorted((HERE / "results").glob("*.jsonl"))).splitlines()]
+    lanes = [r for r in runs if "lane" in r]
+    runs_alone = [r for r in runs if "lane" not in r]
 
     def pick(scenario, method):
-        return [r for r in runs if r["scenario"] == scenario and r["method"] == method]
+        return [r for r in runs_alone if r["scenario"] == scenario and r["method"] == method]
 
     bad = [s for s in NAMES if s != "v2"]
     detection, impact = [], []
@@ -67,13 +69,13 @@ def main():
 
     ship_bad = [r for s in bad for r in pick(s, "safeship")]
     missed = [r for r in ship_bad if r["outcome"] != "RolledBack"]
-    healthy = pick("v2", "safeship")
+    healthy = pick("v2", "safeship") + lanes
     false = [r for r in healthy if r["outcome"] != "Succeeded"]
     invalid = sum(r.get("invalid_attempts", 0) for r in runs)
 
     lines = [
         "# Experiment report", "",
-        "Built by `experiments/report.py` from `experiments/results/runs.jsonl`. Do not edit the numbers by hand.", "",
+        "Built by `experiments/report.py` from the files in `experiments/results/`. Do not edit the numbers by hand.", "",
         f"{len(runs)} valid runs between {min(r['started'] for r in runs)[:10]} and {max(r['started'] for r in runs)[:10]}. "
         f"{invalid} attempts were repeated because the test setup itself failed.", "",
         "## Method", "",
@@ -82,6 +84,7 @@ def main():
         "- The comparison is a normal Kubernetes rolling update of the same Deployment, with a readiness check.",
         "- All versions, including healthy ones, fail 0.5% of requests on purpose. About 80 failed requests per run are therefore normal.",
         "- A request is slow if it succeeds but takes more than 250 ms.",
+        *([f"- {len(lanes)} more healthy releases ran in {len({r['lane'] for r in lanes})} separate namespaces at the same time. They share the processor, which adds noise. They count only for false rollbacks, not for the user impact table."] if lanes else []),
         "- Values are the median, with the lowest and highest in brackets.", "",
         "## Detection and rollback", "",
         table(["Bad release", "Rolled back", "Time to detect", "Decision to restored route", "Decision to last bad answer", "Traffic step"], detection), "",

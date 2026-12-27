@@ -39,7 +39,7 @@ e2e: ## Check a healthy and two bad releases on the live cluster
 
 experiment: ## Run the full experiment (many hours, can be stopped and continued)
 	python3 experiments/run.py --rounds 10
-	python3 experiments/run.py --rounds 60 --scenarios v2 --methods safeship
+	scripts/healthy-lanes.sh
 	$(MAKE) report
 
 report: ## Rebuild experiments/REPORT.md from the raw results

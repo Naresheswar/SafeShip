@@ -6,7 +6,7 @@ Kubernetes rolling update. Results are appended to a JSON Lines file, and
 finished runs are skipped, so the script can be stopped and started again.
 
     python3 experiments/run.py --rounds 10
-    python3 experiments/run.py --rounds 60 --scenarios v2 --methods safeship
+    scripts/healthy-lanes.sh    # more healthy releases, several at the same time
 """
 
 import argparse
@@ -25,10 +25,11 @@ SCENARIOS = ["errors", "slow", "crash", "leak", "overload", "v2"]
 STEPS = [(5, 60), (25, 60), (50, 60), (100, 60)]
 RATE, DURATION, WARMUP = 50, 340, 20  # requests per second, seconds, seconds
 SLOW_MS = 250  # a request slower than this counts as bad for the user
+NAMESPACE, HOST = "demo", ""  # changed by --lane
 
 
 def kubectl(*args, stdin=None):
-    cmd = ["kubectl", "--context", "kind-safeship", "-n", "demo", *args]
+    cmd = ["kubectl", "--context", "kind-safeship", "-n", NAMESPACE, *args]
     return subprocess.run(cmd, input=stdin, text=True, capture_output=True, check=True).stdout
 
 
@@ -61,7 +62,7 @@ def reset():
 def start_release(variant):
     manifest = {
         "apiVersion": "safeship.dev/v1alpha1", "kind": "SafeRelease",
-        "metadata": {"generateName": f"exp-{variant}-", "namespace": "demo"},
+        "metadata": {"generateName": f"exp-{variant}-", "namespace": NAMESPACE},
         "spec": {"appName": "demo-app", "image": image(variant), "routeName": "demo-app",
                  "steps": [{"weight": w, "wait": f"{s}s"} for w, s in STEPS]},
     }
@@ -97,7 +98,7 @@ def run(method, variant):
         out = Path(tmp) / "requests.csv"
         k6 = subprocess.Popen(
             ["k6", "run", "-q", "--out", f"csv={out}", str(ROOT / "load" / "steady.js")],
-            env={**os.environ, "RATE": str(RATE), "DURATION": f"{DURATION}s", "K6_CSV_TIME_FORMAT": "unix_milli"},
+            env={**os.environ, "RATE": str(RATE), "DURATION": f"{DURATION}s", "HOST": HOST, "K6_CSV_TIME_FORMAT": "unix_milli"},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             began = time.time()
@@ -153,19 +154,24 @@ def summarise(status, enough):
 
 
 def main():
+    global NAMESPACE, HOST
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--rounds", type=int, default=10)
+    parser.add_argument("--rounds", type=int, default=10, help="number of the last round")
+    parser.add_argument("--first-round", type=int, default=1)
+    parser.add_argument("--lane", help="use this namespace, which runs at the same time as others")
     parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=SCENARIOS)
     parser.add_argument("--methods", nargs="+", choices=["safeship", "rolling"], default=["safeship", "rolling"])
     parser.add_argument("--output", type=Path, default=ROOT / "experiments" / "results" / "runs.jsonl")
     args = parser.parse_args()
+    if args.lane:
+        NAMESPACE, HOST = args.lane, f"{args.lane}.safeship.test"
 
     done = set()
     if args.output.exists():
         for line in args.output.read_text().splitlines():
             r = json.loads(line)
             done.add((r["round"], r["scenario"], r["method"]))
-    for number in range(1, args.rounds + 1):
+    for number in range(args.first_round, args.rounds + 1):
         for scenario in args.scenarios:
             # Alternate the order, so neither method always runs on a warmer machine.
             methods = args.methods if number % 2 else args.methods[::-1]
@@ -184,7 +190,7 @@ def main():
                         time.sleep(15)
                 else:
                     raise SystemExit("three invalid runs in a row; giving up")
-                record = {"round": number, "scenario": scenario, "method": method, "started": started, "invalid_attempts": attempt - 1, **result}
+                record = {"round": number, "scenario": scenario, "method": method, "started": started, "invalid_attempts": attempt - 1, **({"lane": args.lane} if args.lane else {}), **result}
                 with args.output.open("a") as f:
                     f.write(json.dumps(record) + "\n")
                 print(f"{number:>3} {scenario:<9} {method:<9} {result['outcome']:<11} failed={result['failed']:<5} slow={result['slow']:<5} "
