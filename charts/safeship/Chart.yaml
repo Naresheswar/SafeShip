@@ -1,0 +1,6 @@
+apiVersion: v2
+name: safeship
+description: Releases a new version gradually and rolls back without a person.
+version: 0.2.0
+appVersion: "0.2.0"
+kubeVersion: ">=1.34.0-0"

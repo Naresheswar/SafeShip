@@ -10,6 +10,7 @@ HELM=v4.3.3
 K6=v2.4.0
 KUBEBUILDER=v4.16.0
 TERRAFORM=1.17.3
+COSIGN=v3.1.7
 
 bin="$HOME/.local/bin"
 mkdir -p "$bin"
@@ -56,5 +57,9 @@ f=terraform_${TERRAFORM}_linux_amd64.zip
 fetch "https://releases.hashicorp.com/terraform/$TERRAFORM/$f" "$f" \
   "https://releases.hashicorp.com/terraform/$TERRAFORM/terraform_${TERRAFORM}_SHA256SUMS"
 unzip -q "$f" terraform && install -m 755 terraform "$bin/terraform"
+
+fetch "$gh/sigstore/cosign/releases/download/$COSIGN/cosign-linux-amd64" cosign-linux-amd64 \
+  "$gh/sigstore/cosign/releases/download/$COSIGN/cosign_checksums.txt"
+install -m 755 cosign-linux-amd64 "$bin/cosign"
 
 echo "Installed in $bin"

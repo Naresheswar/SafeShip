@@ -28,6 +28,7 @@ expect() {
 
 expect errors RolledBack
 expect crash RolledBack
+expect unsigned RolledBack
 expect v2 Succeeded
 running=$(kubectl -n demo get deployment demo-app-stable -o jsonpath='{.spec.template.spec.containers[0].image}')
 [ "$running" = "$(cat .images/v2)" ] || { echo "Wrong image after the release: $running" >&2; exit 1; }

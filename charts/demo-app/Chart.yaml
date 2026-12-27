@@ -1,0 +1,4 @@
+apiVersion: v2
+name: demo-app
+description: The demo app and the release that is wanted.
+version: 0.1.0

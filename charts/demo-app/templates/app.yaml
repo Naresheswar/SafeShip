@@ -1,16 +1,8 @@
-# The current version of the demo app. __IMAGE__ is replaced with a digest.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: demo
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: demo-app-stable
-  namespace: demo
+  namespace: {{ .Release.Namespace }}
 spec:
   replicas: 2
   selector:
@@ -27,7 +19,10 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: __IMAGE__
+          image: {{ required "initialImage is needed" .Values.initialImage }}
+          {{- with .Values.otlpEndpoint }}
+          env: [{ name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }]
+          {{- end }}
           ports: [{ name: http, containerPort: 8000 }]
           readinessProbe:
             httpGet: { path: /healthz, port: http }
@@ -46,13 +41,30 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+{{- range $track := list "stable" "canary" }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: demo-app-stable
-  namespace: demo
+  name: demo-app-{{ $track }}
+  namespace: {{ $.Release.Namespace }}
   labels: { app: demo-app }
 spec:
-  selector: { app: demo-app, track: stable }
+  selector: { app: demo-app, track: {{ $track }} }
   ports: [{ name: http, port: 80, targetPort: http }]
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-app
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs: [{ name: safeship, namespace: envoy-gateway-system }]
+  {{- with .Values.hostname }}
+  hostnames: [{{ . }}]
+  {{- end }}
+  rules:
+    - backendRefs:
+        - { name: demo-app-stable, port: 80, weight: 100 }
+        - { name: demo-app-canary, port: 80, weight: 0 }

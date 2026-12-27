@@ -1,0 +1,18 @@
+# The image must be a digest, so that nobody can change it later.
+image: ""
+# The one namespace and app that SafeShip may change.
+targetNamespace: demo
+appName: demo-app
+prometheusURL: http://monitoring-kube-prometheus-prometheus.monitoring:9090
+
+reporter:
+  enabled: true
+  lokiURL: http://loki.monitoring:3100
+  tempoURL: http://tempo.monitoring:3200
+  # Rollback pull requests. They also need the Secret safeship-github with the
+  # key "token": a fine-grained token for this one repository that may write
+  # contents and pull requests.
+  github:
+    repository: ""
+    branch: main
+    path: gitops/release.yaml

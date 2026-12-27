@@ -1,0 +1,18 @@
+# A small Argo CD: no single sign-on, no notifications, one of everything.
+dex: { enabled: false }
+notifications: { enabled: false }
+applicationSet: { replicas: 0 }
+configs:
+  params: { server.insecure: true } # only reachable through kubectl port-forward
+  cm:
+    timeout.reconciliation: 60s
+    # Argo CD does not know SafeRelease. This tells it what each phase means.
+    resource.customizations.health.safeship.dev_SafeRelease: |
+      local hs = { status = "Progressing", message = "Waiting for SafeShip" }
+      if obj.status ~= nil and obj.status.phase ~= nil then
+        hs.message = obj.status.phase
+        if obj.status.reason ~= nil then hs.message = hs.message .. ": " .. obj.status.reason end
+        if obj.status.phase == "Succeeded" or obj.status.phase == "Superseded" then hs.status = "Healthy" end
+        if obj.status.phase == "RolledBack" or obj.status.phase == "Failed" then hs.status = "Degraded" end
+      end
+      return hs

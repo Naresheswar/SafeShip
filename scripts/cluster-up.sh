@@ -21,13 +21,15 @@ else
   for _ in $(seq 60); do kubectl --context kind-safeship get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
 fi
 
-# Inside the cluster, localhost:5001 must mean the registry container.
+# Inside the cluster the registry is called registry.local:5000. Kyverno reads
+# signatures from it, so the name must work for pods and not only for the node.
+# Names ending in .local may be read without TLS.
 for node in $(kind get nodes --name safeship); do
-  dir=/etc/containerd/certs.d/localhost:$PORT
+  dir=/etc/containerd/certs.d/registry.local:5000
   docker exec "$node" mkdir -p "$dir"
   printf '[host."http://%s:5000"]\n' $REGISTRY | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
 done
-docker network connect kind $REGISTRY 2>/dev/null || true
+docker network connect --alias registry.local kind $REGISTRY 2>/dev/null || true
 
 kubectl config use-context kind-safeship >/dev/null
 kubectl wait node --all --for=condition=Ready --timeout=120s

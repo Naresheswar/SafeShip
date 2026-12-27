@@ -7,8 +7,10 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -173,7 +175,11 @@ func (r *SafeReleaseReconciler) startCanary(ctx context.Context, sr *v1alpha1.Sa
 		if err := controllerutil.SetControllerReference(sr, canary, r.Scheme()); err != nil {
 			return ctrl.Result{}, err
 		}
-		if err := r.Create(ctx, canary); err != nil && !apierrors.IsAlreadyExists(err) {
+		if err := r.Create(ctx, canary); rejected(err) {
+			// For example an unsigned image. Trying again would never help.
+			r.beginRollback(sr, "Kubernetes refused the new version: "+shorten(err.Error(), 300))
+			return ctrl.Result{}, nil
+		} else if err != nil && !apierrors.IsAlreadyExists(err) {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{RequeueAfter: pollInterval}, nil
@@ -202,6 +208,25 @@ func (r *SafeReleaseReconciler) startCanary(ctx context.Context, sr *v1alpha1.Sa
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: pollInterval}, nil
+}
+
+// rejected tells a final "no" of the API server from an error that may pass.
+func rejected(err error) bool {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return false
+	}
+	code := status.Status().Code
+	return code == http.StatusBadRequest || code == http.StatusForbidden || code == http.StatusUnprocessableEntity
+}
+
+// shorten keeps long policy messages from filling the status.
+func shorten(s string, limit int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if runes := []rune(s); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return s
 }
 
 // progress applies the current traffic step, checks health and maybe moves on.

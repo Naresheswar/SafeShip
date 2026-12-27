@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts a release and prints its name.
 #   release.sh <variant | image@sha256:digest> [seconds per step]
-# PRINT=1 prints the manifest instead of creating it.
+# PRINT=1 prints the manifest instead of creating it. METHOD=ErrorBudget or
+# METHOD=Statistical changes how errors are judged.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 image=$1 wait=${2:-60}
@@ -23,6 +24,7 @@ spec:
     - { weight: 25, wait: ${wait}s }
     - { weight: 50, wait: ${wait}s }
     - { weight: 100, wait: ${wait}s }
+  analysis: { method: ${METHOD:-FixedLimits} }
   webhookSecretRef: { name: safeship-webhook }
 YAML
 )

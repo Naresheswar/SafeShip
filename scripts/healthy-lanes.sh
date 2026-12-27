@@ -8,23 +8,11 @@ controller=$(kubectl -n safeship-system get deployment safeship -o jsonpath='{.s
 
 for i in $(seq "$lanes"); do
   lane=lane$i
-  # The same manifests as the demo, in another namespace and with its own controller.
-  sed "s|__IMAGE__|$(cat .images/v1)|; s|\bname: demo\$|name: $lane|; s|namespace: demo\$|namespace: $lane|" deploy/demo/app.yaml | kubectl apply -f - >/dev/null
-  sed "s|namespace: demo\$|namespace: $lane|; s|^  rules:|  hostnames: [$lane.safeship.test]\n  rules:|" deploy/demo/route.yaml | kubectl apply -f - >/dev/null
-  python3 - "$lane" "$controller" <<'PY' | kubectl apply -f - >/dev/null
-import re, sys
-lane, image = sys.argv[1:]
-wanted = ("Role", "RoleBinding", "Deployment")
-docs = open("deploy/controller/controller.yaml").read().split("\n---\n")
-for doc in docs:
-    kind = re.search(r"^kind: (\w+)", doc, re.M).group(1)
-    if kind not in wanted:
-        continue
-    doc = doc.replace("__IMAGE__", image).replace("namespace: demo", f"namespace: {lane}").replace("--namespace=demo", f"--namespace={lane}")
-    if kind == "Deployment":
-        doc = doc.replace("  name: safeship\n  namespace", f"  name: safeship-{lane}\n  namespace").replace("app: safeship ", f"app: safeship-{lane} ")
-    print("---\n" + doc)
-PY
+  # The same charts as the demo, in another namespace and with its own controller.
+  sed "s|name: demo\$|name: $lane|" deploy/namespaces.yaml | kubectl apply -f - >/dev/null
+  helm upgrade --install demo-app charts/demo-app -n "$lane" --set initialImage="$(cat .images/v1)",hostname="$lane.safeship.test" >/dev/null
+  helm upgrade --install "safeship-$lane" charts/safeship -n safeship-system --skip-crds \
+    --set image="$controller",targetNamespace="$lane",reporter.enabled=false >/dev/null
 done
 for i in $(seq "$lanes"); do
   kubectl -n "lane$i" rollout status deployment/demo-app-stable --timeout=180s
@@ -45,7 +33,7 @@ for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 for i in $(seq "$lanes"); do
   # The lane's controller must still run here: it releases each SafeRelease for deletion.
   kubectl -n "lane$i" delete safereleases --all --wait=true --timeout=120s
+  helm uninstall "safeship-lane$i" -n safeship-system
   kubectl delete namespace "lane$i" --wait=false
-  kubectl -n safeship-system delete deployment "safeship-lane$i"
 done
 exit $failed

@@ -1,0 +1,33 @@
+# Argo CD may only install the demo app, only from this repository, only into demo.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: { name: safeship, namespace: argocd }
+spec:
+  sourceRepos: [__REPO__]
+  destinations: [{ server: https://kubernetes.default.svc, namespace: demo }]
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: apps, kind: Deployment }
+    - { group: "", kind: Service }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute }
+    - { group: safeship.dev, kind: SafeRelease }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: demo-app, namespace: argocd }
+spec:
+  project: safeship
+  source:
+    repoURL: __REPO__
+    targetRevision: __BRANCH__
+    path: charts/demo-app
+    helm: { valueFiles: [../../gitops/release.yaml] }
+  destination: { server: https://kubernetes.default.svc, namespace: demo }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    # Keep the old SafeRelease until the new one exists.
+    syncOptions: [RespectIgnoreDifferences=true, PruneLast=true]
+  # SafeShip owns these two fields. Without this, Argo CD would undo every step.
+  ignoreDifferences:
+    - { group: apps, kind: Deployment, name: demo-app-stable, jqPathExpressions: [".spec.template.spec.containers[].image"] }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: demo-app, jqPathExpressions: [".spec.rules[].backendRefs[].weight"] }

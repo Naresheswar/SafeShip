@@ -15,8 +15,9 @@ declare -A FAULTS=(
   [crash]="FAULT_CRASH_ON_START=true"
   [leak]="FAULT_LEAK_MB_PER_SECOND=1"
   [overload]="FAULT_OVERLOAD_RPS=10"
+  [unsigned]=""
 )
-[ $# -gt 0 ] || set -- v1 v2 errors slow crash leak overload
+[ $# -gt 0 ] || set -- v1 v2 errors slow crash leak overload unsigned
 
 mkdir -p .images
 for variant in "$@"; do
@@ -25,6 +26,9 @@ for variant in "$@"; do
   [ -z "${FAULTS[$variant]}" ] || args+=(--build-arg "${FAULTS[$variant]}")
   DOCKER_BUILDKIT=0 docker build -q "${args[@]}" -t "$REPO:$variant" demo-app >/dev/null
   docker push -q "$REPO:$variant" >/dev/null
-  docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$REPO:$variant" | grep -m1 "^$REPO@" > ".images/$variant"
+  docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$REPO:$variant" | grep -m1 "^$REPO@" |
+    sed 's|^localhost:5001|registry.local:5000|' > ".images/$variant"
+  # "unsigned" exists to show that the cluster refuses it.
+  [ "$variant" = unsigned ] || scripts/sign.sh "$(cat ".images/$variant")"
   echo "$variant -> $(cat ".images/$variant")"
 done

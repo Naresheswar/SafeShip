@@ -1,0 +1,62 @@
+{{- if .Values.reporter.enabled }}
+# Writes incident reports. It cannot change the cluster: no Kubernetes token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-reporter
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { matchLabels: { app: {{ .Release.Name }}-reporter } }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }}-reporter }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: reporter
+          image: {{ .Values.image }}
+          command: [/reporter]
+          args:
+            - --prometheus-url={{ .Values.prometheusURL }}
+            - --loki-url={{ .Values.reporter.lokiURL }}
+            - --tempo-url={{ .Values.reporter.tempoURL }}
+            - --github-repository={{ .Values.reporter.github.repository }}
+            - --github-branch={{ .Values.reporter.github.branch }}
+            - --github-path={{ .Values.reporter.github.path }}
+          env:
+            - name: GITHUB_TOKEN
+              valueFrom: { secretKeyRef: { name: safeship-github, key: token, optional: true } }
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: http } }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-reporter
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: {{ .Release.Name }}-reporter }
+  ports: [{ port: 80, targetPort: http }]
+---
+# Only the controller may send messages.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-reporter
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: { matchLabels: { app: {{ .Release.Name }}-reporter } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: {{ .Release.Name }} } } }]
+{{- end }}

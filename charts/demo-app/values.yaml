@@ -1,0 +1,10 @@
+# The first version. SafeShip changes the running image after that.
+initialImage: ""
+# The version that should run. Changing it starts a gradual release.
+image: ""
+method: FixedLimits
+stepWait: 60s
+# Only for tests that run several apps behind one gateway.
+hostname: ""
+# Where traces go. Empty turns tracing off.
+otlpEndpoint: ""

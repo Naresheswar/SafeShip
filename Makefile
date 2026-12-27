@@ -12,6 +12,7 @@ up: tools ## Create the cluster and install everything
 	scripts/cluster-up.sh
 	scripts/build-demo.sh
 	scripts/platform-up.sh
+	scripts/policy-up.sh
 	scripts/deploy-controller.sh
 	@echo
 	@echo "App         http://localhost:8080"
@@ -19,12 +20,12 @@ up: tools ## Create the cluster and install everything
 	@echo "Prometheus  http://localhost:9090"
 
 tools: ## Install the pinned command line tools if any is missing
-	@command -v kind kubectl helm k6 terraform kubebuilder >/dev/null && [ "$$(command -v kind kubectl helm k6 terraform kubebuilder | wc -l)" = 6 ] || scripts/install-tools.sh
+	@command -v kind kubectl helm k6 terraform kubebuilder cosign >/dev/null && [ "$$(command -v kind kubectl helm k6 terraform kubebuilder cosign | wc -l)" = 7 ] || scripts/install-tools.sh
 
 load: ## Send steady traffic (needed for releases); stop with Ctrl+C
 	DURATION=60m k6 run load/steady.js
 
-release: ## Start a release: make release V=errors (v1 v2 errors slow crash leak overload)
+release: ## Start a release: make release V=errors (v1 v2 errors slow crash leak overload unsigned)
 	scripts/release.sh $(V)
 
 status: ## Follow the releases

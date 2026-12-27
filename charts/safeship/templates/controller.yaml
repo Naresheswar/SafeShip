@@ -1,23 +1,16 @@
-# The SafeShip controller. __IMAGE__ is replaced with a digest.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: safeship-system
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
+{{- if not (contains "@sha256:" .Values.image) }}{{ fail "image must be a digest (name@sha256:...)" }}{{ end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: safeship
-  namespace: safeship-system
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
 ---
-# A Role, not a ClusterRole: SafeShip can only touch the demo namespace.
+# A Role, not a ClusterRole: SafeShip can only touch one namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: safeship
-  namespace: demo
+  namespace: {{ .Values.targetNamespace }}
 rules:
   - apiGroups: [safeship.dev]
     resources: [safereleases]
@@ -33,18 +26,18 @@ rules:
     verbs: [get, list, watch, create]
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [demo-app-stable]
+    resourceNames: [{{ .Values.appName }}-stable]
     verbs: [update]
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [demo-app-canary]
+    resourceNames: [{{ .Values.appName }}-canary]
     verbs: [delete]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [httproutes]
     verbs: [get, list, watch]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [httproutes]
-    resourceNames: [demo-app]
+    resourceNames: [{{ .Values.appName }}]
     verbs: [update]
   - apiGroups: [""]
     resources: [pods]
@@ -61,33 +54,33 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: safeship
-  namespace: demo
+  namespace: {{ .Values.targetNamespace }}
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: safeship }
-subjects: [{ kind: ServiceAccount, name: safeship, namespace: safeship-system }]
+subjects: [{ kind: ServiceAccount, name: {{ .Release.Name }}, namespace: {{ .Release.Namespace }} }]
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: safeship
-  namespace: safeship-system
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
 spec:
   replicas: 1
   strategy: { type: Recreate } # never two controllers during an update
-  selector: { matchLabels: { app: safeship } }
+  selector: { matchLabels: { app: {{ .Release.Name }} } }
   template:
     metadata:
-      labels: { app: safeship }
+      labels: { app: {{ .Release.Name }}, component: safeship-controller }
     spec:
-      serviceAccountName: safeship
+      serviceAccountName: {{ .Release.Name }}
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: controller
-          image: __IMAGE__
+          image: {{ .Values.image }}
           args:
-            - --namespace=demo
-            - --prometheus-url=http://monitoring-kube-prometheus-prometheus.monitoring:9090
+            - --namespace={{ .Values.targetNamespace }}
+            - --prometheus-url={{ .Values.prometheusURL }}
           ports: [{ name: metrics, containerPort: 8080 }]
           livenessProbe: { httpGet: { path: /healthz, port: 8081 } }
           readinessProbe: { httpGet: { path: /readyz, port: 8081 } }
@@ -102,8 +95,8 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: safeship
-  namespace: safeship-system
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
 spec:
-  selector: { matchLabels: { app: safeship } }
+  selector: { matchLabels: { app: {{ .Release.Name }} } }
   podMetricsEndpoints: [{ port: metrics, interval: 5s }]

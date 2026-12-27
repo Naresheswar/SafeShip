@@ -1,0 +1,19 @@
+{{- with .Values.image }}
+{{- if not (contains "@sha256:" .) }}{{ fail "image must be a digest (name@sha256:...)" }}{{ end }}
+# The name contains the digest, so a new image makes a new SafeRelease.
+apiVersion: safeship.dev/v1alpha1
+kind: SafeRelease
+metadata:
+  name: demo-app-{{ (splitList "@sha256:" .) | last | trunc 12 }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  appName: demo-app
+  image: {{ . }}
+  routeName: demo-app
+  analysis: { method: {{ $.Values.method }} }
+  steps:
+    {{- range $weight := list 5 25 50 100 }}
+    - { weight: {{ $weight }}, wait: {{ $.Values.stepWait }} }
+    {{- end }}
+  webhookSecretRef: { name: safeship-webhook }
+{{- end }}

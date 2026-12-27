@@ -1,0 +1,36 @@
+# Only signed images may run in the namespaces of SafeShip and its app.
+# A signature belongs to a digest, so an image that was changed after signing
+# has another digest and no valid signature.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: { name: signed-images }
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail # if Kyverno is down, nothing new starts
+  webhookConfiguration: { timeoutSeconds: 15 }
+  matchConstraints:
+    namespaceSelector: { matchLabels: { safeship.dev/signed-images: required } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+  matchImageReferences: [{ glob: "*" }]
+  attestors:
+    - name: local # images built on this computer
+      cosign:
+        key:
+          data: |
+__PUBLIC_KEY__
+        ctlog: { insecureIgnoreTlog: true, insecureIgnoreSCT: true }
+    - name: pipeline # images built by the GitHub workflow of this repository
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/__REPOSITORY__/.github/workflows/release.yml@refs/heads/main
+        ctlog: { url: https://rekor.sigstore.dev }
+  validationConfigurations: { mutateDigest: false, verifyDigest: true, required: true }
+  validations:
+    - message: "the image is not signed by SafeShip"
+      expression: >-
+        images.containers.all(image,
+          image.startsWith("registry.local:5000/") ? verifyImageSignatures(image, [attestors.local]) > 0
+          : verifyImageSignatures(image, [attestors.pipeline]) > 0)

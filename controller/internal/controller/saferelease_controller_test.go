@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -287,6 +288,41 @@ func TestOneBadCheckIsForgiven(t *testing.T) {
 	h.start("r", image("1"))
 	if sr := h.runUntil("r", finishedRelease); sr.Status.Phase != v1alpha1.PhaseSucceeded {
 		t.Errorf("phase = %s (%s); want Succeeded", sr.Status.Phase, sr.Status.Reason)
+	}
+}
+
+func TestVersionRefusedByKubernetes(t *testing.T) {
+	h := newHarness(t)
+	// A real admission policy, limited to this namespace, plays the part of Kyverno.
+	deny := admissionv1.Deny
+	policy := &admissionv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: h.ns},
+		Spec: admissionv1.ValidatingAdmissionPolicySpec{
+			MatchConstraints: &admissionv1.MatchResources{
+				NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": h.ns}},
+				ResourceRules: []admissionv1.NamedRuleWithOperations{{RuleWithOperations: admissionv1.RuleWithOperations{
+					Operations: []admissionv1.OperationType{admissionv1.Create},
+					Rule:       admissionv1.Rule{APIGroups: []string{"apps"}, APIVersions: []string{"v1"}, Resources: []string{"deployments"}}}}}},
+			Validations: []admissionv1.Validation{{Expression: "false", Message: "the image is not signed"}}}}
+	h.must(k8s.Create(h.ctx, policy))
+	h.must(k8s.Create(h.ctx, &admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: h.ns},
+		Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: h.ns, ValidationActions: []admissionv1.ValidationAction{deny}}}))
+	probe := func() error {
+		labels := map[string]string{"app": "probe"}
+		return k8s.Create(h.ctx, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: h.ns, Name: "probe"},
+			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels},
+				Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels},
+					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: oldImage}}}}}}, client.DryRunAll)
+	}
+	for start := time.Now(); probe() == nil; time.Sleep(100 * time.Millisecond) {
+		if time.Since(start) > 30*time.Second {
+			t.Fatal("the policy never became active")
+		}
+	}
+
+	h.must(k8s.Create(h.ctx, h.release("r", image("1"))))
+	sr := h.runUntil("r", finishedRelease)
+	if sr.Status.Phase != v1alpha1.PhaseRolledBack || !strings.Contains(sr.Status.Reason, "the image is not signed") {
+		t.Errorf("phase = %s, reason = %q", sr.Status.Phase, sr.Status.Reason)
 	}
 }
 
