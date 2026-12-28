@@ -25,7 +25,8 @@ curl localhost:8082/reports/<release>
 It is kept in memory. After a restart, find it in the log of `deployment/safeship-reporter`.
 
 With GitOps, merge the pull request "Roll back ..." so that Git asks for the version that is
-running. Until then Git still names the bad version, but the finished release does not start again.
+running. Argo CD shows `Degraded` until then. Git still names the bad version, but the finished
+release does not start again. After the merge it takes up to about two minutes to turn `Healthy`.
 
 ## A release says "Kubernetes refused the new version"
 
@@ -76,9 +77,9 @@ If the controller itself is broken, stop it and change the route directly:
 
 ```bash
 kubectl -n safeship-system scale deployment/safeship --replicas=0
-kubectl -n demo patch httproute demo-app --type=json -p '[
-  {"op":"replace","path":"/spec/rules/0/backendRefs/0/weight","value":100},
-  {"op":"replace","path":"/spec/rules/0/backendRefs/1/weight","value":0}]'
+kubectl -n demo patch httproute demo-app --type=merge -p '{"spec":{"rules":[{"backendRefs":[
+  {"name":"demo-app-stable","port":80,"weight":100},
+  {"name":"demo-app-canary","port":80,"weight":0}]}]}}'
 ```
 
 Do not do this in phase `Promoting`. Stable may be half updated then, so first check

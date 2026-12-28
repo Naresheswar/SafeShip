@@ -39,6 +39,7 @@ The dashboard is at <http://localhost:3000/d/safeship>. `make down` deletes ever
 | Also try | What it shows |
 |---|---|
 | `make release V=unsigned` | An unsigned image is refused, and the release ends at once |
+| `scripts/test-signatures.sh` | An unsigned image and one changed after signing are both refused |
 | `MIRROR=60 make release V=overload` | Copied requests find a fault before any user does |
 | `METHOD=Statistical make release V=subtle` | Another way to judge errors ([docs/decisions.md](docs/decisions.md)) |
 | `make chaos` | A slow network, a stopped pod and full memory during releases |
@@ -92,6 +93,14 @@ are normal, because every version fails 0.5% on purpose.
 - **False rollbacks:** 0 of 60, so the true rate is below 4.9% with 95% confidence.
 - **Slower faults take longer:** the memory leak and the load fault were found after about
   2.5 minutes, at 50% of traffic.
+
+Also checked on the live cluster:
+
+- Unsigned images and images changed after signing cannot start. Signed ones can.
+- A slow network or full memory in the new version leads to a rollback. Killing a pod of the
+  current version does not stop a healthy release.
+- With copied requests, a version with 10% errors was rejected before any user reached it.
+- Argo CD starts a release from Git, and Git is corrected after a rollback.
 
 The [full report](experiments/REPORT.md) is generated from the raw measurements.
 `make experiment` repeats it.
