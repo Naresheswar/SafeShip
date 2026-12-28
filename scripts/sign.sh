@@ -11,6 +11,7 @@ if [ ! -f "$dir/cosign.key" ]; then
 fi
 for image in "$@"; do
   # Local images are private, so nothing is written to the public signature log.
-  cosign sign --yes --key "$dir/cosign.key" --use-signing-config=false --tlog-upload=false \
+  # Kyverno 1.20 reads the new signature format only over TLS, which this registry lacks.
+  cosign sign --yes --key "$dir/cosign.key" --use-signing-config=false --tlog-upload=false --new-bundle-format=false \
     "${image/#registry.local:5000/localhost:5001}" >/dev/null 2>&1 || { echo "Signing failed: $image" >&2; exit 1; }
 done

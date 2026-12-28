@@ -8,7 +8,7 @@ data:
     distributor:
       receivers: { otlp: { protocols: { http: { endpoint: 0.0.0.0:4318 } } } }
     storage:
-      trace: { backend: local, local: { path: /data/blocks }, wal: { path: /data/wal } }
+      trace: { backend: local, local: { path: /var/tempo/blocks }, wal: { path: /var/tempo/wal } }
     usage_report: { reporting_enabled: false }
 ---
 apiVersion: apps/v1
@@ -27,7 +27,7 @@ spec:
           image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
           args: [-config.file=/etc/tempo/tempo.yaml]
           readinessProbe: { httpGet: { path: /ready, port: 3200 } }
-          volumeMounts: [{ name: config, mountPath: /etc/tempo }, { name: data, mountPath: /data }]
+          volumeMounts: [{ name: config, mountPath: /etc/tempo }, { name: data, mountPath: /var/tempo }]
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
       volumes: [{ name: config, configMap: { name: tempo } }, { name: data, emptyDir: { sizeLimit: 2Gi } }]

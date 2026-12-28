@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# End-to-end check on a running cluster: a healthy release must succeed and a
+# End-to-end check on a running cluster: only signed images may start, a healthy release must succeed and a
 # bad one must roll back. Uses short steps, so it takes a few minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+scripts/test-signatures.sh
 
 RATE=100 DURATION=15m k6 run -q load/steady.js >/dev/null 2>&1 &
 k6=$!

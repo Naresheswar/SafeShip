@@ -40,7 +40,7 @@ func TestReporter(t *testing.T) {
 			return "https://pull/1", nil
 		})
 	h := r.handler()
-	rolledBack := `{"id":"1","release":"r1","app":"a","namespace":"demo","outcome":"RolledBack","image":"bad","stableImage":"good","finishedAt":"2026-01-01T10:00:00Z"}`
+	rolledBack := `{"id":"1","release":"r1","app":"a","namespace":"demo","outcome":"RolledBack","image":"bad","stableImage":"good","createdAt":"2026-01-01T09:59:00Z","finishedAt":"2026-01-01T10:00:00Z"}`
 
 	if got := post(h, "{}"); got != http.StatusBadRequest {
 		t.Errorf("an empty message returned %d", got)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,19 +30,19 @@ func (f *fakeMetrics) Health(_ context.Context, _, service string, window time.D
 var message = notify.Message{
 	ID: "1", Release: "r1", App: "demo-app", Namespace: "demo", Outcome: "RolledBack", Reason: "errors `x`\n# not a heading",
 	Image: "app@sha256:bad", StableImage: "app@sha256:good",
-	TrafficStartedAt: "2026-01-01T10:00:00Z", FinishedAt: "2026-01-01T10:00:50Z",
+	CreatedAt: "2026-01-01T09:59:50Z", TrafficStartedAt: "2026-01-01T10:00:00Z", FinishedAt: "2026-01-01T10:00:50Z",
 }
 
 func TestReport(t *testing.T) {
-	var logQuery, traceQuery string
+	var logQuery, traceQuery, logStart string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/loki") {
-			logQuery = r.URL.Query().Get("query")
+			logQuery, logStart = r.URL.Query().Get("query"), r.URL.Query().Get("start")
 			_, _ = w.Write([]byte(`{"data":{"result":[{"values":[["1","error: private@example.com ` + "```" + ` end"]]}]}}`))
 			return
 		}
 		traceQuery = r.URL.Query().Get("q")
-		_, _ = w.Write([]byte(`{"traces":[{"traceID":"abc","rootTraceName":"GET /","durationMs":320}]}`))
+		_, _ = w.Write([]byte(`{"traces":[{"traceID":"old","startTimeUnixNano":"1000"},{"traceID":"abc","rootTraceName":"GET /","durationMs":320,"startTimeUnixNano":"1767261605000000000"}]}`))
 	}))
 	defer server.Close()
 	source := &fakeMetrics{}
@@ -51,6 +52,10 @@ func TestReport(t *testing.T) {
 	}
 	if source.window != 50*time.Second {
 		t.Errorf("window = %s; want 50s", source.window)
+	}
+	// Anything older belongs to an earlier release.
+	if created := time.Date(2026, 1, 1, 9, 59, 50, 0, time.UTC); logStart != strconv.FormatInt(created.UnixNano(), 10) {
+		t.Errorf("logs are read from %s; want the start of the release", logStart)
 	}
 	for _, q := range []string{logQuery, traceQuery} {
 		if !strings.Contains(q, `"demo-app-canary"`) || !strings.Contains(q, `"demo"`) {
@@ -62,6 +67,9 @@ func TestReport(t *testing.T) {
 		if !strings.Contains(full, want) {
 			t.Errorf("report misses %q:\n%s", want, full)
 		}
+	}
+	if strings.Contains(full, "`old`") {
+		t.Error("the report shows a trace of an earlier release")
 	}
 	if strings.Contains(full, "\n# not a heading") || strings.Count(full, "```") != 2 {
 		t.Errorf("text from outside changed the layout:\n%s", full)

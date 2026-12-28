@@ -13,6 +13,9 @@ spec:
     resourceRules:
       - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
   matchImageReferences: [{ glob: "*" }]
+  # The local registry has no TLS. An attacker on the way still cannot fake a
+  # signature, because it covers the digest of the image.
+  credentials: { allowInsecureRegistry: true }
   attestors:
     - name: local # images built on this computer
       cosign:

@@ -50,18 +50,23 @@ type Report struct {
 	Missing        []string // evidence that could not be read, and why
 }
 
-// Collect gathers evidence from the time the new version had traffic.
+// Collect gathers metrics from the time the new version had traffic, and logs and
+// traces since the release began. Pods of an earlier release have the same labels.
 func (c Collector) Collect(ctx context.Context, m notify.Message) (Report, error) {
 	r := Report{Message: m}
 	end, err := time.Parse(time.RFC3339, m.FinishedAt)
 	if err != nil {
 		return r, fmt.Errorf("finishedAt: %w", err)
 	}
-	start := end.Add(-5 * time.Minute) // for a version that never served users
+	created, err := time.Parse(time.RFC3339, m.CreatedAt)
+	if err != nil {
+		return r, fmt.Errorf("createdAt: %w", err)
+	}
 	if m.TrafficStartedAt == "" {
 		r.Missing = append(r.Missing, "metrics: the new version never served a user")
 	} else {
-		if start, err = time.Parse(time.RFC3339, m.TrafficStartedAt); err != nil {
+		start, err := time.Parse(time.RFC3339, m.TrafficStartedAt)
+		if err != nil {
 			return r, fmt.Errorf("trafficStartedAt: %w", err)
 		}
 		// Prometheus needs at least two samples, and the times are rounded to seconds.
@@ -78,10 +83,10 @@ func (c Collector) Collect(ctx context.Context, m notify.Message) (Report, error
 			*side.to = &h
 		}
 	}
-	if r.Logs, err = c.logs(ctx, m, start, end); err != nil {
+	if r.Logs, err = c.logs(ctx, m, created, end); err != nil {
 		r.Missing = append(r.Missing, "logs: "+err.Error())
 	}
-	if r.Traces, err = c.traces(ctx, m, start, end); err != nil {
+	if r.Traces, err = c.traces(ctx, m, created, end); err != nil {
 		r.Missing = append(r.Missing, "traces: "+err.Error())
 	}
 	return r, nil
@@ -135,7 +140,7 @@ func (c Collector) traces(ctx context.Context, m notify.Message, start, end time
 		} `json:"traces"`
 	}
 	err := c.get(ctx, c.TempoURL+"/api/search", url.Values{
-		"q": {query}, "limit": {strconv.Itoa(maxTraces)},
+		"q": {query}, "limit": {"100"},
 		"start": {strconv.FormatInt(start.Unix(), 10)}, "end": {strconv.FormatInt(end.Unix()+1, 10)},
 	}, &body)
 	if err != nil {
@@ -143,6 +148,11 @@ func (c Collector) traces(ctx context.Context, m notify.Message, start, end time
 	}
 	var traces []Trace
 	for _, t := range body.Traces {
+		// Tempo also returns recent traces from before the start time.
+		began, err := strconv.ParseInt(t.StartTimeUnixNano, 10, 64)
+		if err != nil || began < start.UnixNano() || len(traces) == maxTraces {
+			continue
+		}
 		traces = append(traces, Trace{ID: oneLine(t.TraceID), Name: oneLine(t.RootTraceName), DurationMs: t.DurationMs})
 	}
 	return traces, nil

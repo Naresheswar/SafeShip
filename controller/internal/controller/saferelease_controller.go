@@ -488,6 +488,7 @@ func (r *SafeReleaseReconciler) sendWebhook(ctx context.Context, sr *v1alpha1.Sa
 		StableImage: sr.Status.StableImage,
 		Namespace:   sr.Namespace,
 
+		CreatedAt:        sr.CreationTimestamp.UTC().Format(time.RFC3339),
 		TrafficStartedAt: trafficStartedAt,
 		FinishedAt:       sr.Status.FinishedAt.UTC().Format(time.RFC3339),
 	})
