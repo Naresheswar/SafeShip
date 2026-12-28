@@ -25,6 +25,9 @@ spec:
   destination: { server: https://kubernetes.default.svc, namespace: demo }
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    # A rolled back release counts as a failed sync. Try the newest commit next, so
+    # that a merged rollback is used at once.
+    retry: { limit: 5, refresh: true }
     # Keep the old SafeRelease until the new one exists.
     syncOptions: [RespectIgnoreDifferences=true, PruneLast=true]
   # SafeShip owns these fields and the rule that copies requests. Without this,
