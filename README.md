@@ -71,9 +71,30 @@ and opens a pull request, so that Git does not ask for the bad version again.
 
 ## Results
 
-The full experiment is running: 10 rounds of six cases with SafeShip and with a normal
-rolling update, plus 50 more healthy releases. The report will be added as
-`experiments/REPORT.md`, generated from the raw measurements. `make experiment` repeats it.
+Six cases ran 10 times each under the same traffic (50 requests per second), with SafeShip
+and with a normal rolling update. 50 more healthy releases tested for false alarms.
+Everything ran on one laptop.
+
+| | SafeShip | Rolling update |
+|---|---|---|
+| Bad releases stopped | 50 of 50 rolled back | 40 of 50 reached all users, 10 got stuck |
+| Healthy releases completed | 60 of 60 | 10 of 10 |
+| Failed requests, version with 10% errors | 94 | 1,569 |
+| Failed requests, fault only under load | 282 | 7,879 |
+| Slow requests, version that adds 300 ms | 153 | 15,829 |
+
+Request counts are the median per run, out of about 16,000. About 80 failed requests per run
+are normal, because every version fails 0.5% on purpose.
+
+- **Detection:** 10% errors were found 60 s after the first traffic (50 to 65 s), and at most
+  11 s after there was enough traffic to judge.
+- **Rollback:** traffic was back on the old version at most 0.11 s after the decision.
+- **False rollbacks:** 0 of 60, so the true rate is below 4.9% with 95% confidence.
+- **Slower faults take longer:** the memory leak and the load fault were found after about
+  2.5 minutes, at 50% of traffic.
+
+The [full report](experiments/REPORT.md) is generated from the raw measurements.
+`make experiment` repeats it.
 
 ## SafeShip and Argo Rollouts
 
