@@ -79,6 +79,12 @@ def compare_methods():
         detect.append([names[s], *(spread([r for r in g if r["outcome"] == "RolledBack"], "detect_seconds", 0, " s") for g in groups)])
         failed.append([names[s], *(spread(g, "failed") for g in groups)])
     invalid = sum(r["invalid_attempts"] for runs in results.values() for r in runs)
+    mistakes = [f"- {WAYS[way]}, round {r['round']}: {r['reason']}." for way, runs in results.items()
+                for r in runs if r["scenario"] == "v2" and r["outcome"] == "RolledBack"]
+    if mistakes:
+        mistakes = ["Healthy releases rolled back by mistake, with the reason SafeShip gave:", "", *mistakes, "",
+                    "The response time limits are the same for all methods, so a mistake because of p95 says nothing",
+                    "about how a method judges errors. With 10 runs per cell, small differences can be luck.", ""]
     header = ["Release", *(WAYS[way] for way in results)]
     return [
         "## Decision methods", "",
@@ -86,6 +92,7 @@ def compare_methods():
         f"namespaces, so they shared the same processor and noise. {invalid} attempts were repeated because the test setup failed.",
         "These runs are not part of the numbers above.", "",
         table(["Method", "Five clear faults rolled back", "3% errors rolled back", "Healthy releases rolled back by mistake"], summary), "",
+        *mistakes,
         "Time to detect, from the first request (real or copied) to the decision:", "",
         table(header, detect), "",
         "Failed requests that users saw. About 80 per run are normal, and about 15 more with copied requests, because those runs are 60 seconds longer:", "",

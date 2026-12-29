@@ -59,3 +59,45 @@ A rolling update has no metric check. `Completed` means that all users ended up 
 
 - Missed bad releases: **0 of 50**.
 - False rollbacks of healthy releases: **0 of 60**. With 95% confidence, the true rate is below 4.9%.
+
+## Decision methods
+
+[docs/decisions.md](../docs/decisions.md) explains the methods. All of them ran at the same time in separate
+namespaces, so they shared the same processor and noise. 0 attempts were repeated because the test setup failed.
+These runs are not part of the numbers above.
+
+| Method | Five clear faults rolled back | 3% errors rolled back | Healthy releases rolled back by mistake |
+|---|---|---|---|
+| Fixed limits | 50 of 50 | 7 of 10 | 0 of 10 |
+| Error budget | 50 of 50 | 10 of 10 | 0 of 10 |
+| Statistical test | 50 of 50 | 5 of 10 | 1 of 10 |
+| Copied requests, then fixed limits | 50 of 50 | 7 of 10 | 0 of 10 |
+
+Healthy releases rolled back by mistake, with the reason SafeShip gave:
+
+- Statistical test, round 7: at 5% traffic: p95 40 ms is more than 50% above stable (25 ms).
+
+The response time limits are the same for all methods, so a mistake because of p95 says nothing
+about how a method judges errors. With 10 runs per cell, small differences can be luck.
+
+Time to detect, from the first request (real or copied) to the decision:
+
+| Release | Fixed limits | Error budget | Statistical test | Copied requests, then fixed limits |
+|---|---|---|---|---|
+| 10% errors | 59 s (53–66) | 65 s (53–88) | 45 s (20–99) | 23 s (20–23) |
+| 3% errors | 86 s (54–208) | 97 s (54–236) | 109 s (86–129) | 143 s (33–226) |
+| Slow responses (+300 ms) | 64 s (51–66) | 59 s (50–74) | 55 s (51–74) | 23 s (20–30) |
+| Crash on start | 2 s (2–6) | 3 s (2–6) | 2 s (2–4) | 2 s (2–4) |
+| Slow memory leak | 174 s (168–175) | 174 s (168–175) | 174 s (171–175) | 173 s (169–182) |
+| Fault only under load | 154 s (151–165) | 153 s (151–155) | 164 s (151–165) | 24 s (20–33) |
+
+Failed requests that users saw. About 80 per run are normal, and about 15 more with copied requests, because those runs are 60 seconds longer:
+
+| Release | Fixed limits | Error budget | Statistical test | Copied requests, then fixed limits |
+|---|---|---|---|---|
+| 10% errors | 92 (83–104) | 90 (72–125) | 90 (76–137) | 92 (81–102) |
+| 3% errors | 124 (81–323) | 96 (85–171) | 190 (75–340) | 120 (90–308) |
+| Slow responses (+300 ms) | 84 (73–89) | 85 (66–91) | 82 (69–89) | 94 (69–100) |
+| Crash on start | 80 (66–92) | 76 (71–89) | 84 (61–97) | 102 (79–123) |
+| Slow memory leak | 114 (99–131) | 113 (92–143) | 113 (95–133) | 106 (89–128) |
+| Fault only under load | 300 (271–391) | 293 (269–328) | 405 (262–420) | 98 (88–120) |

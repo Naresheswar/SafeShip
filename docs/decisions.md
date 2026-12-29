@@ -64,3 +64,27 @@ in separate namespaces. A fourth group uses fixed limits after a minute of copie
 with 3% errors. It stays inside the fixed limits (5%, and 3 points above the normal 0.5%)
 and uses the error budget about 6 times too fast, right at the limit. So the methods
 are expected to disagree there.
+
+## What the comparison showed
+
+All methods rolled back all 50 clear faults. They disagreed on 3% errors, as expected:
+
+- **Error budget: 10 of 10.** 3% errors is about 6 times the promised 0.5%, so it is judged against
+  what users were promised. It sits right at the limit, so luck plays a part here
+  too: the measured burn rates were 6.3 to 9.3, and one decision came only at 100% of traffic.
+- **Fixed limits: 7 of 10.** 3% is inside the limits. These rollbacks happened because the measured
+  rate moves up and down, so they depend on luck.
+- **Statistical test: 5 of 10,** all at 25% of traffic. It accepts up to twice the current error rate
+  and divides its allowed chance over many checks, so it needs more evidence. At 100% it uses the
+  fixed limits, which 3% can pass.
+
+One healthy release was rolled back in the statistical group. The reason was response time
+(40 ms against 25 ms), which is judged the same way in all groups, so it is not a mistake of the
+statistical test. When responses are this fast, 50% slower is only a few milliseconds. A minimum
+difference in milliseconds would avoid this.
+
+Copied requests helped most with the fault that only appears under load: 24 s instead of 154 s.
+
+**Which one to use:** the error budget, if the service has a clear goal. Fixed limits stay the
+default because they need no goal and are the easiest to understand. With 10 runs per case,
+only large differences mean something. The numbers are in the [report](../experiments/REPORT.md#decision-methods).

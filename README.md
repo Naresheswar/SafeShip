@@ -94,13 +94,30 @@ are normal, because every version fails 0.5% on purpose.
 - **Slower faults take longer:** the memory leak and the load fault were found after about
   2.5 minutes, at 50% of traffic.
 
+### Decision methods
+
+Seven releases ran 10 times with each way to judge them (280 runs, separate from the numbers above).
+
+| Method | Clear faults rolled back | 3% errors rolled back | Healthy releases rolled back by mistake |
+|---|---|---|---|
+| Fixed limits (default) | 50 of 50 | 7 of 10 | 0 of 10 |
+| Error budget | 50 of 50 | 10 of 10 | 0 of 10 |
+| Statistical test | 50 of 50 | 5 of 10 | 1 of 10 |
+| Copied requests, then fixed limits | 50 of 50 | 7 of 10 | 0 of 10 |
+
+- All methods find clear faults. They differ for small ones, where the error budget did best.
+- Copied requests found the load fault in 24 s instead of 154 s, with 98 failed requests instead of 300.
+- The one mistake came from the response time limit, which all methods share.
+- 10 runs per case are few: small differences in this table can be luck.
+
 Also checked on the live cluster:
 
 - Unsigned images and images changed after signing cannot start. Signed ones can.
 - A slow network or full memory in the new version leads to a rollback. Killing a pod of the
   current version does not stop a healthy release.
 - With copied requests, a version with 10% errors was rejected before any user reached it.
-- Argo CD starts a release from Git, and Git is corrected after a rollback.
+- Argo CD starts a release from Git. After a rollback, SafeShip opens a pull request with the
+  one-line correction. This was tested against a small stand-in for GitHub, not the real one.
 
 The [full report](experiments/REPORT.md) is generated from the raw measurements.
 `make experiment` repeats it.
