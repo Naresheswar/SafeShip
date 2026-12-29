@@ -117,7 +117,9 @@ Also checked on the live cluster:
   current version does not stop a healthy release.
 - With copied requests, a version with 10% errors was rejected before any user reached it.
 - Argo CD starts a release from Git. After a rollback, SafeShip opens a pull request with the
-  one-line correction. This was tested against a small stand-in for GitHub, not the real one.
+  one-line correction. In two tests on a separate branch it opened one for each bad version
+  ([1](https://github.com/Naresheswar/SafeShip/pull/1), [2](https://github.com/Naresheswar/SafeShip/pull/2)).
+  After the first was merged, Argo CD matched Git again within 45 s.
 
 The [full report](experiments/REPORT.md) is generated from the raw measurements.
 `make experiment` repeats it.
