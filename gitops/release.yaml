@@ -1,5 +1,5 @@
 # The version that should run. Argo CD reads this file and SafeShip releases it.
 # After an automatic rollback, SafeShip opens a pull request that changes it back.
-image: ghcr.io/naresheswar/safeship-demo-app@sha256:d13ce13fc399768207d6e3d56952f9dcd24e44f943fab4cd90ff6b1261e2058e
-initialImage: ghcr.io/naresheswar/safeship-demo-app@sha256:d13ce13fc399768207d6e3d56952f9dcd24e44f943fab4cd90ff6b1261e2058e
+image: registry.local:5000/demo-app@sha256:8b09f4f3e34bab06e79adb4c5566a9abf833cc4c9676a467a26953ff90a11ff7
+initialImage: registry.local:5000/demo-app@sha256:e6d605e9b4faa833340aa7775ecc57f5172e47a587c91f4c1d7785eb945f8720
 otlpEndpoint: http://tempo.monitoring:4318
